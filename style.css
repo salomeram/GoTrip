@@ -321,7 +321,11 @@ button:hover,
   flex-wrap: wrap;
   gap: var(--espaco-3);
 }
-.acoes .btn { flex: 1 1 140px; }
+.acoes .btn {
+  flex: 1 1 140px;
+  padding-inline: var(--espaco-3);
+  white-space: nowrap;
+}
 
 /* --- Formulários -------------------------------------------------------- */
 .formulario {
@@ -714,6 +718,7 @@ details > p {
 
 /* Caixa que segura o mês inteiro. */
 .calendario-caixa {
+  min-width: 0;
   padding: var(--espaco-4);
   background: var(--cor-superficie);
   border: 1px solid var(--cor-borda);
@@ -730,10 +735,14 @@ details > p {
 }
 
 .calendario-topo h2 {
+  display: flex;
+  justify-content: center;
+  gap: 0.3em;
   font-size: 1.1rem;
   text-transform: capitalize;
   min-width: 11ch;
   text-align: center;
+  white-space: nowrap;
 }
 
 .botao-cal {
@@ -758,7 +767,7 @@ details > p {
 /* Grade do mês: 7 colunas fixas (uma por dia da semana). */
 .calendario {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: var(--espaco-1);
 }
 
@@ -770,6 +779,7 @@ details > p {
   text-transform: uppercase;
   padding: var(--espaco-1) 0;
 }
+.cal-cabeca-reduzido { display: none; }
 
 .cal-vazio { min-height: var(--alvo-toque); }
 
@@ -781,7 +791,9 @@ details > p {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 0;
   min-height: var(--alvo-toque);
+  padding-inline: 0;
   background: var(--cor-fundo);
   color: var(--cor-texto);
   border: 1px solid var(--cor-borda);
@@ -1517,7 +1529,43 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 @media (max-width: 600px) {
   .agenda-form-linha { grid-template-columns: minmax(0, 1fr); }
   .calendario-caixa, .dia-selecionado { padding: var(--espaco-3); }
-  .calendario-topo { flex-wrap: wrap; }
+  .calendario-topo {
+    display: grid;
+    grid-template-columns: var(--alvo-toque) minmax(0, 1fr) var(--alvo-toque);
+  }
+  .calendario-topo h2 {
+    min-width: 0;
+    font-size: clamp(0.85rem, 3.8vw, 1.1rem);
+  }
+  .calendario-topo .botao-hoje {
+    grid-column: 1 / -1;
+    justify-self: center;
+  }
+  .cal-cabeca { min-width: 0; font-size: 0.72rem; }
+}
+
+@media (max-width: 360px) {
+  .calendario-caixa, .dia-selecionado { padding: var(--espaco-2); }
+  .calendario { gap: 2px; }
+  .calendario-topo {
+    grid-template-columns: 40px minmax(0, 1fr) 40px;
+    gap: var(--espaco-1);
+  }
+  .calendario-topo .botao-cal {
+    min-width: 40px;
+    min-height: 40px;
+    padding-inline: 0;
+  }
+  .calendario-topo h2 {
+    flex-direction: column;
+    gap: 0;
+    font-size: 0.72rem;
+    line-height: 1.15;
+    white-space: normal;
+  }
+  .cal-cabeca-completo { display: none; }
+  .cal-cabeca-reduzido { display: inline; }
+  .cal-cabeca { font-size: 0.65rem; }
 }
 
 /* Ajustes de espaçamento para a página de perfil GoTrip */

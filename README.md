@@ -5,8 +5,6 @@
 
 Aplicativo desenvolvido para ajudar as pessoas a organizar suas viagens de maneira simples e prática, reunindo informações importantes em um só lugar.
 
-![Tela principal do GoTrip](home.png)
-
 ## O problema
 
 Organizar uma viagem pode ser complicado, principalmente quando é necessário pesquisar destinos e reunir informações em diferentes lugares. O GoTrip foi desenvolvido para facilitar esse processo, ajudando os usuários a planejar e organizar suas viagens em um só aplicativo.
@@ -19,21 +17,29 @@ Organizar uma viagem pode ser complicado, principalmente quando é necessário p
 | Cadastro | Permite que novos usuários criem uma conta. |
 | Login | Permite que os usuários acessem suas contas. |
 | Destinos | Apresenta opções de destinos para conhecer e visitar. |
-| Perfil | Exibe as informações do usuário. |
+| Cidades e atrações | Exibe informações detalhadas dos destinos e pontos turísticos. |
+| Mapa | Mostra atrações por cidade em um mapa interativo. |
+| Agenda | Permite planejar atividades por dia. |
+| Perfil | Exibe e atualiza viagens e lugares salvos no navegador. |
+| Ajuda e equipe | Reúne orientações de uso e informações sobre as criadoras. |
 
 ## Tecnologias
 
-- HTML5
-- CSS3
+- React
+- Vite
+- JavaScript
+- CSS
 
 ## Como rodar
 
-1. Clone o repositório:
-   `git clone https://github.com/salomeram/GoTrip.git`
-2. Entre na pasta do projeto: `cd GoTrip`
-3. Abra o `index.html` no navegador, ou use a extensão Live Server do VS Code.
+1. Instale o Node.js (versão 20 ou superior).
+2. Na pasta do projeto, instale as dependências:
+   `npm install`
+3. Inicie o servidor local:
+   `npm run dev`
+4. Abra o endereço informado pelo Vite no navegador.
 
-Não precisa instalar nada, pois o projeto utiliza apenas HTML e CSS.
+Para gerar a versão de produção, execute `npm run build`. Os arquivos finais ficam em `dist/`.
 
 ## Quem fez o quê
 

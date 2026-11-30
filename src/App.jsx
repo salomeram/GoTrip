@@ -902,6 +902,26 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
     }));
   }
 
+  function applyAppearance(field, value) {
+    setSettingsNotice("Aparência aplicada imediatamente.");
+    setPreferences((current) => ({
+      ...current,
+      aparencia: { ...current.aparencia, [field]: value },
+    }));
+
+    if (field === "tema") {
+      onThemeChange(value);
+      return;
+    }
+
+    const accessibilityField = {
+      tamanhoFonte: "fontSize",
+      altoContraste: "highContrast",
+      reduzirAnimacoes: "reduceMotion",
+    }[field];
+    onAccessibilityChange((current) => ({ ...current, [accessibilityField]: value }));
+  }
+
   function addItem(event, value, field, setter) {
     event.preventDefault();
     const text = value.trim();
@@ -1048,7 +1068,7 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
                       ["claro", "Claro"],
                     ].map(([value, label]) => (
                       <label className="configuracoes-opcao" key={value}>
-                        <input type="radio" name="preferencia-tema" value={value} checked={preferences.aparencia.tema === value} onChange={() => updatePreferenceGroup("aparencia", "tema", value)} />
+                        <input type="radio" name="preferencia-tema" value={value} checked={preferences.aparencia.tema === value} onChange={() => applyAppearance("tema", value)} />
                         <span>{label}</span>
                       </label>
                     ))}
@@ -1056,18 +1076,18 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
                 </div>
                 <div className="campo">
                   <label htmlFor="preferencia-fonte">Tamanho da letra</label>
-                  <select id="preferencia-fonte" value={preferences.aparencia.tamanhoFonte} onChange={(event) => updatePreferenceGroup("aparencia", "tamanhoFonte", event.target.value)}>
+                  <select id="preferencia-fonte" value={preferences.aparencia.tamanhoFonte} onChange={(event) => applyAppearance("tamanhoFonte", event.target.value)}>
                     <option value="small">Pequeno</option>
                     <option value="normal">Normal</option>
                     <option value="large">Grande</option>
                   </select>
                 </div>
                 <label className="configuracoes-opcao">
-                  <input type="checkbox" checked={preferences.aparencia.altoContraste} onChange={(event) => updatePreferenceGroup("aparencia", "altoContraste", event.target.checked)} />
-                <span>Alto contraste</span>
+                  <input type="checkbox" checked={preferences.aparencia.altoContraste} onChange={(event) => applyAppearance("altoContraste", event.target.checked)} />
+                  <span>Alto contraste</span>
                 </label>
                 <label className="configuracoes-opcao">
-                  <input type="checkbox" checked={preferences.aparencia.reduzirAnimacoes} onChange={(event) => updatePreferenceGroup("aparencia", "reduzirAnimacoes", event.target.checked)} />
+                  <input type="checkbox" checked={preferences.aparencia.reduzirAnimacoes} onChange={(event) => applyAppearance("reduzirAnimacoes", event.target.checked)} />
                   <span>Reduzir animações</span>
                 </label>
               </fieldset>
@@ -1099,15 +1119,10 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
                     </select>
                   </div>
                 </div>
-                <p className="configuracoes-nota">A conta existe apenas neste navegador: estas opções não publicam nem compartilham dados. Não é possível encerrar sessões de outros dispositivos nesta versão.</p>
-                <button type="button" className="btn btn-secundario" disabled aria-describedby="aviso-sessoes-multiplos-dispositivos">
-                  Encerrar sessão em todos os dispositivos
-                </button>
-                <span id="aviso-sessoes-multiplos-dispositivos" className="configuracoes-nota">Esta conta não tem sessões em servidor para encerrar. Use “Sair da conta” para sair deste navegador.</span>
               </fieldset>
 
-              <button type="submit">Salvar configurações</button>
               {settingsNotice && <p className="aviso aviso-ok" role="status">{settingsNotice}</p>}
+              <button type="submit">Salvar configurações</button>
             </form>
 
             <nav className="configuracoes-links" aria-label="Ajuda e informações legais">

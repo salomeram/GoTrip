@@ -51,7 +51,12 @@ function Header({ theme, onToggleTheme, currentPath }) {
   return (
     <header>
       <AppLink to="/" className="logo" aria-label="GoTrip, página inicial">
-        <img src="/logo-gotrip-texto.svg" alt="GoTrip" width="108" height="40" />
+        <img
+          src={theme === "claro" ? "/logo-gotrip-texto-claro.svg" : "/logo-gotrip-texto.svg"}
+          alt="GoTrip"
+          width="108"
+          height="40"
+        />
       </AppLink>
       <nav aria-label="Menu principal">
         <ul className="pilulas">

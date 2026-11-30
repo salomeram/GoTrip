@@ -581,6 +581,50 @@ function AgendaPage() {
   );
 }
 
+const PASSWORD_HASH_ITERATIONS = 120000;
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new Error("Os dados da senha salvos neste navegador são inválidos.");
+  return new Uint8Array(hex.match(/.{2}/g).map((byte) => parseInt(byte, 16)));
+}
+
+async function derivePasswordHash(password, salt) {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi?.subtle) throw new Error("Este navegador não oferece suporte ao armazenamento seguro de senhas.");
+  const key = await cryptoApi.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const hash = await cryptoApi.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: PASSWORD_HASH_ITERATIONS, hash: "SHA-256" },
+    key,
+    256,
+  );
+  return bytesToHex(new Uint8Array(hash));
+}
+
+async function createPasswordCredentials(password) {
+  const cryptoApi = globalThis.crypto;
+  if (!cryptoApi?.getRandomValues) throw new Error("Este navegador não oferece suporte ao armazenamento seguro de senhas.");
+  const salt = cryptoApi.getRandomValues(new Uint8Array(16));
+  return {
+    senhaSalt: bytesToHex(salt),
+    senhaHash: await derivePasswordHash(password, salt),
+  };
+}
+
+async function verifyPassword(password, account) {
+  const salt = hexToBytes(account.senhaSalt);
+  const expectedHash = account.senhaHash;
+  const actualHash = await derivePasswordHash(password, salt);
+  let difference = expectedHash.length ^ actualHash.length;
+  for (let index = 0; index < Math.max(expectedHash.length, actualHash.length); index += 1) {
+    difference |= (expectedHash.charCodeAt(index) || 0) ^ (actualHash.charCodeAt(index) || 0);
+  }
+  return difference === 0;
+}
+
 function loadProfile() {
   try {
     const email = localStorage.getItem("gotrip-sessao");
@@ -605,19 +649,25 @@ function SignupPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = String(form.get("nome") || "").trim();
     const email = String(form.get("email") || "").trim().toLowerCase();
+    const password = String(form.get("senha") || "");
     try {
       const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-      if (!accounts[email]) accounts[email] = { nome: name, email, viagens: [], lugares: [] };
+      if (accounts[email]) {
+        setError("Já existe uma conta com este e-mail. Entre na sua conta.");
+        return;
+      }
+      const credentials = await createPasswordCredentials(password);
+      accounts[email] = { nome: name, email, viagens: [], lugares: [], ...credentials };
       localStorage.setItem("gotrip-contas", JSON.stringify(accounts));
       localStorage.setItem("gotrip-sessao", email);
       navigate("/perfil?aviso=conta-criada");
-    } catch {
-      setError("Não foi possível criar a conta. Verifique o espaço disponível no navegador e tente novamente.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Não foi possível criar a conta. Verifique o navegador e tente novamente.");
     }
   }
 
@@ -645,19 +695,28 @@ function LoginPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
-    const email = String(new FormData(event.currentTarget).get("email") || "").trim().toLowerCase();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") || "").trim().toLowerCase();
+    const password = String(form.get("senha") || "");
     try {
       const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-      if (!accounts[email]) {
+      const account = accounts[email];
+      if (!account) {
         setError("Não encontramos uma conta com este e-mail neste navegador.");
         return;
       }
+      if (account.senhaHash || account.senhaSalt) {
+        if (!(await verifyPassword(password, account))) {
+          setError("A senha informada está incorreta.");
+          return;
+        }
+      }
       localStorage.setItem("gotrip-sessao", email);
-      navigate("/perfil?aviso=entrou");
-    } catch {
-      setError("Não foi possível acessar as contas salvas. Verifique os dados do navegador e tente novamente.");
+      navigate(account.senhaHash && account.senhaSalt ? "/perfil?aviso=entrou" : "/perfil?aviso=senha-pendente");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Não foi possível acessar as contas salvas. Verifique os dados do navegador e tente novamente.");
     }
   }
 
@@ -688,16 +747,52 @@ function ProfilePage() {
   const [trip, setTrip] = useState("");
   const [place, setPlace] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
+  const [passwordError, setPasswordError] = useState("");
+  const [passwordNotice, setPasswordNotice] = useState("");
   const welcome = params.get("aviso");
 
   function updateProfile(next) {
     try {
-      if (saveProfile(next)) {
-        setProfile(next);
-        setStorageError("");
+      if (!saveProfile(next)) {
+        setStorageError("Sua sessão não está ativa. Entre novamente para salvar alterações.");
+        return false;
       }
+      setProfile(next);
+      setStorageError("");
+      return true;
     } catch {
       setStorageError("Não foi possível salvar suas alterações. Verifique o espaço disponível no navegador e tente novamente.");
+      return false;
+    }
+  }
+
+  async function changePassword(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const currentPassword = String(values.get("senha-atual") || "");
+    const newPassword = String(values.get("senha-nova") || "");
+    const confirmation = String(values.get("senha-confirmacao") || "");
+    setPasswordError("");
+    setPasswordNotice("");
+
+    if (newPassword !== confirmation) {
+      setPasswordError("A confirmação não corresponde à nova senha.");
+      return;
+    }
+
+    try {
+      if ((profile.senhaHash || profile.senhaSalt) && !(await verifyPassword(currentPassword, profile))) {
+        setPasswordError("A senha atual está incorreta.");
+        return;
+      }
+      const credentials = await createPasswordCredentials(newPassword);
+      if (updateProfile({ ...profile, ...credentials })) {
+        setPasswordNotice("Senha alterada com sucesso.");
+        form.reset();
+      }
+    } catch (error) {
+      setPasswordError(error instanceof Error ? error.message : "Não foi possível alterar a senha. Tente novamente.");
     }
   }
 
@@ -717,12 +812,15 @@ function ProfilePage() {
   const visited = profile?.lugares || [];
   const countries = [...new Set(trips.map((value) => value.split(",")[1]?.trim()).filter(Boolean))];
   const notice = welcome === "entrou" ? "Você entrou na sua conta." : welcome === "conta-criada" ? "Sua conta foi criada com sucesso." : "";
+  const passwordPending = welcome === "senha-pendente";
+  const hasPassword = Boolean(profile?.senhaSalt && profile?.senhaHash);
 
   return (
     <main id="conteudo">
       <section aria-labelledby="titulo-perfil">
         <BackLink />
         {notice && <p className="aviso aviso-ok" role="status"><i className="fa-solid fa-circle-check" aria-hidden="true" /> {notice}</p>}
+        {passwordPending && <p className="aviso" role="status"><i className="fa-solid fa-circle-info" aria-hidden="true" /> Esta conta ainda não tinha uma senha salva. Você pode criar uma em Configurações.</p>}
         {!profile && (
           <p className="aviso" role="status">
             <i className="fa-solid fa-circle-info" aria-hidden="true" />
@@ -764,6 +862,32 @@ function ProfilePage() {
             {visited.map((item, index) => <li key={`${item}-${index}`}>{item} <button type="button" aria-label={`Remover ${item}`} onClick={() => removeItem("lugares", index)}>×</button></li>)}
           </ul>
         </details>
+        {profile && !loggedOut && (
+          <details>
+            <summary><span><i className="fa-solid fa-gear icone-laranja" aria-hidden="true" />Configurações</span></summary>
+            <p>Esta conta fica salva apenas neste navegador. Não reutilize uma senha de outros serviços.</p>
+            {!hasPassword && <p>Defina uma senha para proteger esta conta neste navegador.</p>}
+            <form className="formulario campo-acrescentar" onSubmit={changePassword}>
+              {hasPassword && (
+                <div className="campo">
+                  <label htmlFor="senha-atual">Senha atual</label>
+                  <input id="senha-atual" name="senha-atual" type="password" autoComplete="current-password" required />
+                </div>
+              )}
+              <div className="campo">
+                <label htmlFor="senha-nova">Nova senha</label>
+                <input id="senha-nova" name="senha-nova" type="password" autoComplete="new-password" minLength={8} required />
+              </div>
+              <div className="campo">
+                <label htmlFor="senha-confirmacao">Confirmar nova senha</label>
+                <input id="senha-confirmacao" name="senha-confirmacao" type="password" autoComplete="new-password" minLength={8} required />
+              </div>
+              {passwordError && <p className="aviso" role="alert">{passwordError}</p>}
+              {passwordNotice && <p className="aviso aviso-ok" role="status">{passwordNotice}</p>}
+              <button type="submit">{hasPassword ? "Alterar senha" : "Criar senha"}</button>
+            </form>
+          </details>
+        )}
       </section>
       {profile && !loggedOut && (
         <button className="btn btn-perigo" type="button" onClick={() => {
@@ -819,6 +943,7 @@ function HelpPage() {
     ["Posso ver lugares fechados no mapa?", "Sim. No mapa de cada cidade, os lugares fechados aparecem com marcador vermelho."],
     ["Como vejo o roteiro de uma viagem?", "Abra a Agenda e escolha o dia. Você pode adicionar ou remover atividades."],
     ["Quais dados preciso para criar a conta?", "Nome completo, e-mail e senha."],
+    ["Como altero minha senha?", "No Perfil, abra Configurações e informe sua senha atual e a nova. Contas antigas sem senha salva podem definir uma senha inicial."],
   ];
   return (
     <main id="conteudo">

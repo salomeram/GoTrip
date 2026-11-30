@@ -265,14 +265,15 @@ function AttractionPage() {
   const place = points.find((item) => item.id === placeId);
   const city = cityForPoint(place);
   if (!place) return <main id="conteudo"><BackLink to="/destinos">Voltar para os destinos</BackLink><h1>Lugar não encontrado</h1></main>;
+  const detailPhoto = place.foto || place.fotoGrande;
 
   return (
     <main id="conteudo">
       <section aria-labelledby="titulo-lugar">
         <BackLink to={city?.pagina || "/destinos"}>{city ? `Voltar para ${city.cidade}` : "Voltar para os destinos"}</BackLink>
         <h1 id="titulo-lugar">{place.nome}</h1>
-        {place.fotoGrande ? (
-          <img className="foto-destaque" src={place.fotoGrande} alt={place.altFoto || place.nome} width="600" height="180" />
+        {detailPhoto ? (
+          <img className="foto-destaque" src={detailPhoto} alt={place.altFoto || place.nome} width="600" height="180" />
         ) : (
           <div className={`foto-destaque miniatura ${place.corIcone || "mini-verde"}`} aria-hidden="true">
             <i className={place.iconeFa || "fa-solid fa-location-dot"} />

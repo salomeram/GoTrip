@@ -1778,20 +1778,6 @@ body:has(#titulo-perfil) #sair {
   color: var(--cor-texto-suave);
   font-size: 0.85rem;
 }
-.configuracoes-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--espaco-2);
-  padding: 0 clamp(14px, 2.5vw, 24px) var(--espaco-4);
-}
-.configuracoes-links a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--alvo-toque);
-  padding-inline: var(--espaco-3);
-  border: 1px solid var(--cor-borda);
-  border-radius: var(--raio-pilula);
-}
 .configuracoes-senha {
   display: grid;
   gap: var(--espaco-3);

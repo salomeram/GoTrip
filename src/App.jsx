@@ -1125,13 +1125,6 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
               <button type="submit">Salvar configurações</button>
             </form>
 
-            <nav className="configuracoes-links" aria-label="Ajuda e informações legais">
-              <AppLink to="/ajuda">Ajuda</AppLink>
-              <AppLink to="/como-funciona">Como funciona</AppLink>
-              <AppLink to="/termos">Termos de uso</AppLink>
-              <AppLink to="/privacidade">Política de privacidade</AppLink>
-            </nav>
-
             <section className="configuracoes-senha" aria-labelledby="titulo-senha">
               <h3 id="titulo-senha">Senha</h3>
               <p>Não reutilize uma senha de outros serviços.</p>

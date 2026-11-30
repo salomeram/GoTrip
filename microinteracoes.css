@@ -112,6 +112,15 @@ details[open] > ul { animation: abrir var(--dur) var(--curva) both; }
   }
 }
 
+html[data-reduzir-animacoes="true"] *,
+html[data-reduzir-animacoes="true"] *::before,
+html[data-reduzir-animacoes="true"] *::after {
+  animation-duration: .01ms !important;
+  animation-delay: 0s !important;
+  transition-duration: .01ms !important;
+  scroll-behavior: auto !important;
+}
+
 /* ---- Mapa real (OpenStreetMap) ------------------------------------------ */
 .mapa-real {
   overflow: hidden;

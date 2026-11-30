@@ -16,6 +16,8 @@ const pageTitles = {
   "/como-funciona": "Como funciona",
   "/ajuda": "Ajuda",
   "/suporte": "Suporte",
+  "/termos": "Termos de uso",
+  "/privacidade": "Política de privacidade",
   "/detalhes": "Fórum Romano",
   "/sobre_a_equipe": "Sobre a equipe",
   "/comofunciona": "Como funciona",
@@ -645,6 +647,58 @@ function saveProfile(profile) {
   return true;
 }
 
+function objectOrEmpty(value) {
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+function optionOrFallback(value, options, fallback) {
+  return options.includes(value) ? value : fallback;
+}
+
+function loadAccessibilityPreferences() {
+  const defaults = { fontSize: "normal", highContrast: false, reduceMotion: false };
+  try {
+    const saved = objectOrEmpty(JSON.parse(localStorage.getItem("gotrip-acessibilidade") || "{}"));
+    return {
+      fontSize: optionOrFallback(saved.fontSize, ["small", "normal", "large"], defaults.fontSize),
+      highContrast: Boolean(saved.highContrast),
+      reduceMotion: Boolean(saved.reduceMotion),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+function loadProfilePreferences(profile, theme, accessibility) {
+  const saved = objectOrEmpty(profile?.preferencias);
+  const notifications = objectOrEmpty(saved.notificacoes);
+  const privacy = objectOrEmpty(saved.privacidade);
+
+  return {
+    moeda: optionOrFallback(saved.moeda, ["BRL", "USD", "EUR"], "BRL"),
+    idioma: optionOrFallback(saved.idioma, ["pt-BR", "es", "en"], "pt-BR"),
+    tipoViagem: optionOrFallback(saved.tipoViagem, ["praia", "aventura", "cultura", "gastronomia"], "cultura"),
+    orcamentoMedio: saved.orcamentoMedio == null ? "" : String(saved.orcamentoMedio),
+    cidadeOrigem: typeof saved.cidadeOrigem === "string" ? saved.cidadeOrigem : "",
+    notificacoes: {
+      lembretesAgenda: Boolean(notifications.lembretesAgenda),
+      ofertasDestinos: Boolean(notifications.ofertasDestinos),
+      canal: optionOrFallback(notifications.canal, ["email", "navegador", "nenhum"], "nenhum"),
+    },
+    aparencia: {
+      tema: theme,
+      tamanhoFonte: optionOrFallback(accessibility.fontSize, ["small", "normal", "large"], "normal"),
+      altoContraste: Boolean(accessibility.highContrast),
+      reduzirAnimacoes: Boolean(accessibility.reduceMotion),
+    },
+    privacidade: {
+      perfil: optionOrFallback(privacy.perfil, ["privado", "publico"], "privado"),
+      viagens: optionOrFallback(privacy.viagens, ["somente-eu", "amigos", "publico"], "somente-eu"),
+      favoritos: optionOrFallback(privacy.favoritos, ["somente-eu", "amigos", "publico"], "somente-eu"),
+    },
+  };
+}
+
 function SignupPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
@@ -739,17 +793,32 @@ function LoginPage() {
   );
 }
 
-function ProfilePage() {
+function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChange }) {
   const [params] = useSearchParams();
   const [initialProfile] = useState(loadProfile);
   const [profile, setProfile] = useState(initialProfile.account);
   const [storageError, setStorageError] = useState(initialProfile.error);
+  const [preferences, setPreferences] = useState(() => loadProfilePreferences(initialProfile.account, theme, accessibility));
   const [trip, setTrip] = useState("");
   const [place, setPlace] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
   const [passwordError, setPasswordError] = useState("");
   const [passwordNotice, setPasswordNotice] = useState("");
+  const [settingsNotice, setSettingsNotice] = useState("");
   const welcome = params.get("aviso");
+
+  useEffect(() => {
+    setPreferences((current) => ({
+      ...current,
+      aparencia: {
+        ...current.aparencia,
+        tema: theme,
+        tamanhoFonte: accessibility.fontSize,
+        altoContraste: accessibility.highContrast,
+        reduzirAnimacoes: accessibility.reduceMotion,
+      },
+    }));
+  }, [theme, accessibility]);
 
   function updateProfile(next) {
     try {
@@ -796,6 +865,43 @@ function ProfilePage() {
     }
   }
 
+  function savePreferences(event) {
+    event.preventDefault();
+    setSettingsNotice("");
+    if (updateProfile({ ...profile, preferencias: preferences })) {
+      onThemeChange(preferences.aparencia.tema);
+      onAccessibilityChange({
+        fontSize: preferences.aparencia.tamanhoFonte,
+        highContrast: preferences.aparencia.altoContraste,
+        reduceMotion: preferences.aparencia.reduzirAnimacoes,
+      });
+      setSettingsNotice("Preferências guardadas neste navegador.");
+    }
+  }
+
+  function logout() {
+    try {
+      localStorage.removeItem("gotrip-sessao");
+      setProfile(null);
+      setLoggedOut(true);
+    } catch {
+      setStorageError("Não foi possível sair da conta. Tente novamente.");
+    }
+  }
+
+  function updatePreference(field, value) {
+    setSettingsNotice("");
+    setPreferences((current) => ({ ...current, [field]: value }));
+  }
+
+  function updatePreferenceGroup(group, field, value) {
+    setSettingsNotice("");
+    setPreferences((current) => ({
+      ...current,
+      [group]: { ...current[group], [field]: value },
+    }));
+  }
+
   function addItem(event, value, field, setter) {
     event.preventDefault();
     const text = value.trim();
@@ -814,6 +920,7 @@ function ProfilePage() {
   const notice = welcome === "entrou" ? "Você entrou na sua conta." : welcome === "conta-criada" ? "Sua conta foi criada com sucesso." : "";
   const passwordPending = welcome === "senha-pendente";
   const hasPassword = Boolean(profile?.senhaSalt && profile?.senhaHash);
+  const currencySymbol = preferences.moeda === "USD" ? "US$" : preferences.moeda === "EUR" ? "€" : "R$";
 
   return (
     <main id="conteudo">
@@ -865,7 +972,154 @@ function ProfilePage() {
         {profile && !loggedOut && (
           <details>
             <summary><span><i className="fa-solid fa-gear icone-laranja" aria-hidden="true" />Configurações</span></summary>
-            <p>Esta conta fica salva apenas neste navegador. Não reutilize uma senha de outros serviços.</p>
+            <p>Esta conta e estas preferências ficam salvas apenas neste navegador.</p>
+            <form className="formulario configuracoes-form" onSubmit={savePreferences}>
+              <fieldset className="configuracoes-grupo">
+                <legend>Preferências de viagem</legend>
+                <div className="configuracoes-grade">
+                  <div className="campo">
+                    <label htmlFor="preferencia-moeda">Moeda</label>
+                    <select id="preferencia-moeda" value={preferences.moeda} onChange={(event) => updatePreference("moeda", event.target.value)}>
+                      <option value="BRL">R$ (BRL)</option>
+                      <option value="USD">US$ (USD)</option>
+                      <option value="EUR">€ (EUR)</option>
+                    </select>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="preferencia-idioma">Idioma preferido</label>
+                    <select id="preferencia-idioma" value={preferences.idioma} onChange={(event) => updatePreference("idioma", event.target.value)}>
+                      <option value="pt-BR">Português (Brasil)</option>
+                      <option value="es">Espanhol</option>
+                      <option value="en">Inglês</option>
+                    </select>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="preferencia-tipo">Tipo de viagem favorito</label>
+                    <select id="preferencia-tipo" value={preferences.tipoViagem} onChange={(event) => updatePreference("tipoViagem", event.target.value)}>
+                      <option value="praia">Praia</option>
+                      <option value="aventura">Aventura</option>
+                      <option value="cultura">Cultura</option>
+                      <option value="gastronomia">Gastronomia</option>
+                    </select>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="preferencia-orcamento">Orçamento médio por viagem ({currencySymbol})</label>
+                    <div className="configuracoes-orcamento">
+                      <span aria-hidden="true">{currencySymbol}</span>
+                      <input id="preferencia-orcamento" type="number" min="0" step="0.01" value={preferences.orcamentoMedio} onChange={(event) => updatePreference("orcamentoMedio", event.target.value)} />
+                    </div>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="preferencia-origem">Cidade de origem</label>
+                    <input id="preferencia-origem" type="text" maxLength="100" placeholder="Ex.: São Paulo" value={preferences.cidadeOrigem} onChange={(event) => updatePreference("cidadeOrigem", event.target.value)} />
+                  </div>
+                </div>
+                <p className="configuracoes-nota">O idioma escolhido fica salvo como preferência; a interface ainda não tem tradução completa.</p>
+              </fieldset>
+
+              <fieldset className="configuracoes-grupo">
+                <legend>Notificações</legend>
+                <label className="configuracoes-opcao">
+                  <input type="checkbox" checked={preferences.notificacoes.lembretesAgenda} onChange={(event) => updatePreferenceGroup("notificacoes", "lembretesAgenda", event.target.checked)} />
+                  <span>Lembretes da agenda de viagens</span>
+                </label>
+                <label className="configuracoes-opcao">
+                  <input type="checkbox" checked={preferences.notificacoes.ofertasDestinos} onChange={(event) => updatePreferenceGroup("notificacoes", "ofertasDestinos", event.target.checked)} />
+                  <span>Ofertas e novidades de destinos</span>
+                </label>
+                <div className="campo">
+                  <label htmlFor="preferencia-canal">Canal preferido</label>
+                  <select id="preferencia-canal" value={preferences.notificacoes.canal} onChange={(event) => updatePreferenceGroup("notificacoes", "canal", event.target.value)}>
+                    <option value="email">E-mail</option>
+                    <option value="navegador">Notificações do navegador</option>
+                    <option value="nenhum">Nenhuma</option>
+                  </select>
+                </div>
+                <p className="configuracoes-nota">Estas opções guardam suas preferências. O envio de e-mails e as notificações automáticas ainda não estão disponíveis.</p>
+              </fieldset>
+
+              <fieldset className="configuracoes-grupo">
+                <legend>Aparência e acessibilidade</legend>
+                <div className="campo">
+                  <span className="configuracoes-label">Tema</span>
+                  <div className="configuracoes-escolhas">
+                    {[
+                      ["escuro", "Escuro"],
+                      ["claro", "Claro"],
+                    ].map(([value, label]) => (
+                      <label className="configuracoes-opcao" key={value}>
+                        <input type="radio" name="preferencia-tema" value={value} checked={preferences.aparencia.tema === value} onChange={() => updatePreferenceGroup("aparencia", "tema", value)} />
+                        <span>{label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="campo">
+                  <label htmlFor="preferencia-fonte">Tamanho da letra</label>
+                  <select id="preferencia-fonte" value={preferences.aparencia.tamanhoFonte} onChange={(event) => updatePreferenceGroup("aparencia", "tamanhoFonte", event.target.value)}>
+                    <option value="small">Pequeno</option>
+                    <option value="normal">Normal</option>
+                    <option value="large">Grande</option>
+                  </select>
+                </div>
+                <label className="configuracoes-opcao">
+                  <input type="checkbox" checked={preferences.aparencia.altoContraste} onChange={(event) => updatePreferenceGroup("aparencia", "altoContraste", event.target.checked)} />
+                <span>Alto contraste</span>
+                </label>
+                <label className="configuracoes-opcao">
+                  <input type="checkbox" checked={preferences.aparencia.reduzirAnimacoes} onChange={(event) => updatePreferenceGroup("aparencia", "reduzirAnimacoes", event.target.checked)} />
+                  <span>Reduzir animações</span>
+                </label>
+              </fieldset>
+
+              <fieldset className="configuracoes-grupo">
+                <legend>Privacidade e segurança</legend>
+                <div className="campo">
+                  <label htmlFor="preferencia-perfil">Visibilidade do perfil</label>
+                  <select id="preferencia-perfil" value={preferences.privacidade.perfil} onChange={(event) => updatePreferenceGroup("privacidade", "perfil", event.target.value)}>
+                    <option value="privado">Privado</option>
+                    <option value="publico">Público</option>
+                  </select>
+                </div>
+                <div className="configuracoes-grade">
+                  <div className="campo">
+                    <label htmlFor="preferencia-viagens">Quem pode ver suas viagens</label>
+                    <select id="preferencia-viagens" value={preferences.privacidade.viagens} onChange={(event) => updatePreferenceGroup("privacidade", "viagens", event.target.value)}>
+                      <option value="somente-eu">Somente eu</option>
+                      <option value="amigos">Amigos</option>
+                      <option value="publico">Público</option>
+                    </select>
+                  </div>
+                  <div className="campo">
+                    <label htmlFor="preferencia-favoritos">Quem pode ver seus favoritos</label>
+                    <select id="preferencia-favoritos" value={preferences.privacidade.favoritos} onChange={(event) => updatePreferenceGroup("privacidade", "favoritos", event.target.value)}>
+                      <option value="somente-eu">Somente eu</option>
+                      <option value="amigos">Amigos</option>
+                      <option value="publico">Público</option>
+                    </select>
+                  </div>
+                </div>
+                <p className="configuracoes-nota">A conta existe apenas neste navegador: estas opções não publicam nem compartilham dados. Não é possível encerrar sessões de outros dispositivos nesta versão.</p>
+                <button type="button" className="btn btn-secundario" disabled aria-describedby="aviso-sessoes-multiplos-dispositivos">
+                  Encerrar sessão em todos os dispositivos
+                </button>
+                <span id="aviso-sessoes-multiplos-dispositivos" className="configuracoes-nota">Esta conta não tem sessões em servidor para encerrar. Use “Sair da conta” para sair deste navegador.</span>
+              </fieldset>
+
+              <button type="submit">Salvar configurações</button>
+              {settingsNotice && <p className="aviso aviso-ok" role="status">{settingsNotice}</p>}
+            </form>
+
+            <nav className="configuracoes-links" aria-label="Ajuda e informações legais">
+              <AppLink to="/ajuda">Ajuda</AppLink>
+              <AppLink to="/como-funciona">Como funciona</AppLink>
+              <AppLink to="/termos">Termos de uso</AppLink>
+              <AppLink to="/privacidade">Política de privacidade</AppLink>
+            </nav>
+
+            <section className="configuracoes-senha" aria-labelledby="titulo-senha">
+              <h3 id="titulo-senha">Senha</h3>
+              <p>Não reutilize uma senha de outros serviços.</p>
             {!hasPassword && <p>Defina uma senha para proteger esta conta neste navegador.</p>}
             <form className="formulario campo-acrescentar" onSubmit={changePassword}>
               {hasPassword && (
@@ -886,19 +1140,12 @@ function ProfilePage() {
               {passwordNotice && <p className="aviso aviso-ok" role="status">{passwordNotice}</p>}
               <button type="submit">{hasPassword ? "Alterar senha" : "Criar senha"}</button>
             </form>
+            </section>
           </details>
         )}
       </section>
       {profile && !loggedOut && (
-        <button className="btn btn-perigo" type="button" onClick={() => {
-          try {
-            localStorage.removeItem("gotrip-sessao");
-            setProfile(null);
-            setLoggedOut(true);
-          } catch {
-            setStorageError("Não foi possível sair da conta. Tente novamente.");
-          }
-        }}><i className="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sair da conta</button>
+        <button className="btn btn-perigo" type="button" onClick={logout}><i className="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sair da conta</button>
       )}
       {loggedOut && <AppLink className="btn" to="/login">Entrar novamente</AppLink>}
     </main>
@@ -944,6 +1191,8 @@ function HelpPage() {
     ["Como vejo o roteiro de uma viagem?", "Abra a Agenda e escolha o dia. Você pode adicionar ou remover atividades."],
     ["Quais dados preciso para criar a conta?", "Nome completo, e-mail e senha."],
     ["Como altero minha senha?", "No Perfil, abra Configurações e informe sua senha atual e a nova. Contas antigas sem senha salva podem definir uma senha inicial."],
+    ["Como guardo minhas preferências?", "No Perfil, abra Configurações, escolha suas opções e clique em Salvar configurações. Elas ficam salvas neste navegador."],
+    ["As configurações de privacidade publicam meu perfil?", "Não. No momento, a conta e os dados ficam apenas neste navegador; não há compartilhamento entre usuários."],
   ];
   return (
     <main id="conteudo">
@@ -951,6 +1200,45 @@ function HelpPage() {
         <BackLink />
         <h1 id="titulo-faq">Ajuda</h1>
         {questions.map(([question, answer]) => <details key={question}><summary>{question}</summary><p>{answer}</p></details>)}
+      </section>
+    </main>
+  );
+}
+
+function TermsPage() {
+  return (
+    <main id="conteudo">
+      <section aria-labelledby="titulo-termos">
+        <BackLink to="/perfil">Voltar ao perfil</BackLink>
+        <h1 id="titulo-termos">Termos de uso</h1>
+        <p>O GoTrip é uma ferramenta para explorar destinos e organizar viagens pessoais. Ao usar o aplicativo, você concorda em usá-lo de forma legal e responsável.</p>
+        <h2>Informações de viagem</h2>
+        <p>Descrições, horários e outras informações podem mudar. Confirme dados importantes diretamente com os locais e prestadores oficiais antes de viajar.</p>
+        <h2>Conta e dados</h2>
+        <p>A conta, a agenda e as preferências são armazenadas localmente neste navegador. Atualmente, não há sincronização entre dispositivos, perfil público ou envio de notificações.</p>
+        <h2>Serviços externos</h2>
+        <p>Mapas e algumas imagens podem ser carregados de serviços externos, sujeitos aos termos e políticas dos respectivos provedores.</p>
+      </section>
+    </main>
+  );
+}
+
+function PrivacyPage() {
+  return (
+    <main id="conteudo">
+      <section aria-labelledby="titulo-privacidade">
+        <BackLink to="/perfil">Voltar ao perfil</BackLink>
+        <h1 id="titulo-privacidade">Política de privacidade</h1>
+        <p>Esta versão do GoTrip guarda os dados da conta no armazenamento local do navegador, não em uma conta central no servidor.</p>
+        <ul className="lista-simples">
+          <li>Perfil: nome, e-mail, viagens, lugares e preferências.</li>
+          <li>Segurança: hash e salt da senha, sem guardar a senha em texto simples.</li>
+          <li>Agenda: atividades e horários planejados.</li>
+          <li>Aparência: tema e opções de acessibilidade.</li>
+        </ul>
+        <p>Esses dados não são sincronizados nem compartilhados com outros usuários. Outras pessoas que tenham acesso ao mesmo navegador ou dispositivo podem acessar os dados salvos. Apagar os dados do site no navegador também remove essas informações.</p>
+        <p>Ao abrir o mapa ou carregar imagens externas, o navegador faz solicitações aos respectivos provedores, que podem receber dados técnicos da conexão. Consulte as políticas desses serviços para saber como tratam esses dados.</p>
+        <p>O GoTrip não envia e-mails de marketing nem notificações automáticas nesta versão.</p>
       </section>
     </main>
   );
@@ -1023,16 +1311,24 @@ export default function App() {
   const [theme, setTheme] = useState(() => {
     try { return localStorage.getItem("gotrip-tema") === "claro" ? "claro" : "escuro"; } catch { return "escuro"; }
   });
+  const [accessibility, setAccessibility] = useState(loadAccessibilityPreferences);
   const currentPath = ["/index", "/index.html", "/home.html"].includes(location.pathname) ? "/" : location.pathname;
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-tamanho-fonte", accessibility.fontSize);
+    document.documentElement.setAttribute("data-alto-contraste", String(accessibility.highContrast));
+    document.documentElement.setAttribute("data-reduzir-animacoes", String(accessibility.reduceMotion));
     try { localStorage.setItem("gotrip-tema", theme); } catch { /* The theme remains available for this session. */ }
+    try { localStorage.setItem("gotrip-acessibilidade", JSON.stringify(accessibility)); } catch { /* Accessibility settings remain available for this session. */ }
+  }, [theme, accessibility]);
+
+  useEffect(() => {
     const path = location.pathname;
     const title = pageTitles[path] || pageTitles[path.replace(/\.html$/, "")] || (["/index.html", "/home.html"].includes(path) ? "Início" : "Viagens");
     document.title = `GoTrip | ${title}`;
     window.scrollTo(0, 0);
-  }, [theme, location.pathname]);
+  }, [location.pathname]);
 
   return (
     <>
@@ -1054,8 +1350,8 @@ export default function App() {
         <Route path="/mapa.html" element={<MapPage />} />
         <Route path="/agenda" element={<AgendaPage />} />
         <Route path="/agenda.html" element={<AgendaPage />} />
-        <Route path="/perfil" element={<ProfilePage />} />
-        <Route path="/perfil.html" element={<ProfilePage />} />
+        <Route path="/perfil" element={<ProfilePage theme={theme} onThemeChange={setTheme} accessibility={accessibility} onAccessibilityChange={setAccessibility} />} />
+        <Route path="/perfil.html" element={<ProfilePage theme={theme} onThemeChange={setTheme} accessibility={accessibility} onAccessibilityChange={setAccessibility} />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login.html" element={<LoginPage />} />
         <Route path="/cadastro" element={<SignupPage />} />
@@ -1068,6 +1364,8 @@ export default function App() {
         <Route path="/comofunciona.html" element={<HowItWorksPage />} />
         <Route path="/ajuda" element={<HelpPage />} />
         <Route path="/ajuda.html" element={<HelpPage />} />
+        <Route path="/termos" element={<TermsPage />} />
+        <Route path="/privacidade" element={<PrivacyPage />} />
         <Route path="/suporte" element={<SupportPage />} />
         <Route path="/suporte.html" element={<SupportPage />} />
         <Route path="/roma" element={<Navigate to="/cidade?cidade=roma" replace />} />

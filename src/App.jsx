@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { cities, cityForPoint, normalize, points, suggestPlaces } from "./data.js";
+import { isSupabaseConfigured, supabase } from "./supabase.js";
 
 const pageTitles = {
   "/": "Início",
@@ -430,25 +431,18 @@ const calendarWeekdays = [
   ["SÁB", "S"],
 ];
 
-function loadAgenda() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("gotrip-agenda") || "{}");
-    return { events: saved && typeof saved === "object" ? saved : {}, error: "" };
-  } catch {
-    return { events: {}, error: "Não foi possível ler os dados salvos. A agenda está vazia." };
-  }
-}
-
-function AgendaPage() {
-  const [initialAgenda] = useState(loadAgenda);
-  const [events, setEvents] = useState(initialAgenda.events);
-  const [storageError, setStorageError] = useState(initialAgenda.error);
+function AgendaPage({ user, authLoading }) {
+  const [events, setEvents] = useState({});
+  const [agendaError, setAgendaError] = useState("");
+  const [agendaLoading, setAgendaLoading] = useState(Boolean(user));
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
   const [selectedDate, setSelectedDate] = useState(() => isoDate(new Date()));
   const [activity, setActivity] = useState("");
   const [time, setTime] = useState("09:00");
   const [destination, setDestination] = useState("");
 
+  const firstDateOfMonth = isoDate(new Date(month.getFullYear(), month.getMonth(), 1));
+  const firstDateOfNextMonth = isoDate(new Date(month.getFullYear(), month.getMonth() + 1, 1));
   const suggestions = useMemo(() => {
     return suggestPlaces(destination);
   }, [destination]);
@@ -459,40 +453,110 @@ function AgendaPage() {
   const selectedDay = new Date(`${selectedDate}T12:00:00`);
   const selectedLabel = selectedDay.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
-  function saveEvents(next) {
-    try {
-      localStorage.setItem("gotrip-agenda", JSON.stringify(next));
-      setEvents(next);
-      setStorageError("");
-      return true;
-    } catch {
-      setStorageError("Não foi possível salvar. Verifique o espaço disponível no navegador e tente novamente.");
-      return false;
+  useEffect(() => {
+    let active = true;
+
+    async function loadEvents() {
+      if (!user) {
+        setEvents({});
+        setAgendaLoading(false);
+        setAgendaError("");
+        return;
+      }
+
+      setAgendaLoading(true);
+      setEvents({});
+      setAgendaError("");
+      const { data, error } = await supabase
+        .from("itinerary_items")
+        .select("id, activity_date, activity_time, title, place")
+        .gte("activity_date", firstDateOfMonth)
+        .lt("activity_date", firstDateOfNextMonth)
+        .order("activity_time", { ascending: true });
+
+      if (!active) return;
+      if (error) {
+        setAgendaError(`Não foi possível carregar a agenda do Supabase: ${error.message}`);
+      } else {
+        setEvents((data || []).reduce((itemsByDate, item) => {
+          const dateItems = itemsByDate[item.activity_date] || [];
+          itemsByDate[item.activity_date] = [...dateItems, {
+            id: item.id,
+            titulo: item.title,
+            hora: item.activity_time?.slice(0, 5) || "",
+            lugar: item.place,
+          }];
+          return itemsByDate;
+        }, {}));
+      }
+      setAgendaLoading(false);
     }
-  }
+
+    loadEvents();
+    return () => {
+      active = false;
+    };
+  }, [user, firstDateOfMonth, firstDateOfNextMonth]);
 
   function changeMonth(offset) {
     setMonth((current) => new Date(current.getFullYear(), current.getMonth() + offset, 1));
   }
 
-  function addActivity(event) {
+  async function addActivity(event) {
     event.preventDefault();
     const title = activity.trim();
-    if (!title) return;
-    const next = { ...events, [selectedDate]: [...selectedEvents, { titulo: title, hora: time, lugar: destination.trim() }] };
-    if (saveEvents(next)) {
-      setActivity("");
-      setTime("09:00");
-      setDestination("");
+    if (!title || !user) return;
+    setAgendaError("");
+    const { data, error } = await supabase
+      .from("itinerary_items")
+      .insert({
+        user_id: user.id,
+        activity_date: selectedDate,
+        activity_time: time || null,
+        title,
+        place: destination.trim(),
+      })
+      .select("id, activity_date, activity_time, title, place")
+      .single();
+
+    if (error) {
+      setAgendaError(`Não foi possível salvar a atividade: ${error.message}`);
+      return;
     }
+
+    setEvents((current) => ({
+      ...current,
+      [selectedDate]: [...(current[selectedDate] || []), {
+        id: data.id,
+        titulo: data.title,
+        hora: data.activity_time?.slice(0, 5) || "",
+        lugar: data.place,
+      }],
+    }));
+    setActivity("");
+    setTime("09:00");
+    setDestination("");
   }
 
-  function removeActivity(index) {
-    const updated = selectedEvents.filter((_, itemIndex) => itemIndex !== index);
-    const next = { ...events };
-    if (updated.length) next[selectedDate] = updated;
-    else delete next[selectedDate];
-    saveEvents(next);
+  async function removeActivity(id) {
+    setAgendaError("");
+    const { error } = await supabase
+      .from("itinerary_items")
+      .delete()
+      .eq("id", id);
+
+    if (error) {
+      setAgendaError(`Não foi possível remover a atividade: ${error.message}`);
+      return;
+    }
+
+    setEvents((current) => {
+      const updated = (current[selectedDate] || []).filter((item) => item.id !== id);
+      const next = { ...current };
+      if (updated.length) next[selectedDate] = updated;
+      else delete next[selectedDate];
+      return next;
+    });
   }
 
   return (
@@ -501,6 +565,12 @@ function AgendaPage() {
         <BackLink />
         <h1 id="titulo-agenda">Agenda</h1>
         <p>Toque em um dia do calendário para ver ou anotar uma atividade.</p>
+        {!authLoading && !user && (
+          <p className="aviso" role="status">
+            Entre na sua conta para carregar e salvar sua agenda. <AppLink to="/login">Entrar</AppLink>
+          </p>
+        )}
+        {agendaError && <p className="aviso" role="alert">{agendaError}</p>}
         <div className="calendario-caixa">
           <div className="calendario-topo">
             <button type="button" className="botao-cal" aria-label="Mês anterior" onClick={() => changeMonth(-1)}><i className="fa-solid fa-chevron-left" aria-hidden="true" /></button>
@@ -534,22 +604,21 @@ function AgendaPage() {
             })}
           </div>
         </div>
-        {storageError && <p className="aviso" role="alert">{storageError}</p>}
         <section className="dia-selecionado" aria-live="polite">
           <h2>{selectedLabel}</h2>
           <form className="formulario agenda-form" onSubmit={addActivity}>
             <div className="campo">
               <label htmlFor="ev-titulo">Atividade</label>
-              <input id="ev-titulo" type="text" placeholder="Ex.: Visitar o Coliseu" value={activity} onChange={(event) => setActivity(event.target.value)} required />
+              <input id="ev-titulo" type="text" placeholder="Ex.: Visitar o Coliseu" value={activity} onChange={(event) => setActivity(event.target.value)} required disabled={!user || agendaLoading} />
             </div>
             <div className="agenda-form-linha">
               <div className="campo">
                 <label htmlFor="ev-hora">Hora</label>
-                <input id="ev-hora" type="time" value={time} onChange={(event) => setTime(event.target.value)} />
+                <input id="ev-hora" type="time" value={time} onChange={(event) => setTime(event.target.value)} disabled={!user || agendaLoading} />
               </div>
               <div className="campo">
                 <label htmlFor="ev-lugar">Cidade ou país</label>
-                <input id="ev-lugar" type="text" placeholder="Ex.: Roma, Itália" value={destination} onChange={(event) => setDestination(event.target.value)} />
+                <input id="ev-lugar" type="text" placeholder="Ex.: Roma, Itália" value={destination} onChange={(event) => setDestination(event.target.value)} disabled={!user || agendaLoading} />
               </div>
             </div>
             {suggestions.length > 0 && (
@@ -557,7 +626,7 @@ function AgendaPage() {
                 <p className="sugestoes-titulo">Pontos turísticos sugeridos</p>
                 <div className="sugestoes-lista">
                   {suggestions.map((suggestion) => (
-                    <button className="sugestao-turistica" type="button" key={suggestion} onClick={() => {
+                    <button className="sugestao-turistica" type="button" key={suggestion} disabled={!user || agendaLoading} onClick={() => {
                       const [name, city] = suggestion.split(" — ");
                       setActivity(`Visitar ${name}`);
                       if (city) setDestination(city);
@@ -566,14 +635,15 @@ function AgendaPage() {
                 </div>
               </div>
             )}
-            <button type="submit">Adicionar ao calendário</button>
+            <button type="submit" disabled={!user || agendaLoading}>Adicionar ao calendário</button>
           </form>
+          {agendaLoading && <p role="status">Carregando atividades...</p>}
           <ul className="agenda-lista">
-            {selectedEvents.length === 0 && <li className="agenda-vazio">Nenhuma atividade neste dia ainda.</li>}
-            {selectedEvents.map((event, index) => (
-              <li key={`${event.titulo}-${index}`}>
+            {selectedEvents.length === 0 && !agendaLoading && <li className="agenda-vazio">Nenhuma atividade neste dia ainda.</li>}
+            {selectedEvents.map((event) => (
+              <li key={event.id}>
                 <div><p className="destino-agenda">{event.titulo || "Atividade"}</p><p className="horario">{event.hora || "Sem horário"}{event.lugar && ` • ${event.lugar}`}</p></div>
-                <button type="button" className="agenda-tirar" onClick={() => removeActivity(index)}>Tirar</button>
+                <button type="button" className="agenda-tirar" onClick={() => removeActivity(event.id)}>Tirar</button>
               </li>
             ))}
           </ul>
@@ -581,70 +651,6 @@ function AgendaPage() {
       </section>
     </main>
   );
-}
-
-const PASSWORD_HASH_ITERATIONS = 120000;
-
-function bytesToHex(bytes) {
-  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function hexToBytes(hex) {
-  if (!/^(?:[0-9a-f]{2})+$/i.test(hex)) throw new Error("Os dados da senha salvos neste navegador são inválidos.");
-  return new Uint8Array(hex.match(/.{2}/g).map((byte) => parseInt(byte, 16)));
-}
-
-async function derivePasswordHash(password, salt) {
-  const cryptoApi = globalThis.crypto;
-  if (!cryptoApi?.subtle) throw new Error("Este navegador não oferece suporte ao armazenamento seguro de senhas.");
-  const key = await cryptoApi.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
-  const hash = await cryptoApi.subtle.deriveBits(
-    { name: "PBKDF2", salt, iterations: PASSWORD_HASH_ITERATIONS, hash: "SHA-256" },
-    key,
-    256,
-  );
-  return bytesToHex(new Uint8Array(hash));
-}
-
-async function createPasswordCredentials(password) {
-  const cryptoApi = globalThis.crypto;
-  if (!cryptoApi?.getRandomValues) throw new Error("Este navegador não oferece suporte ao armazenamento seguro de senhas.");
-  const salt = cryptoApi.getRandomValues(new Uint8Array(16));
-  return {
-    senhaSalt: bytesToHex(salt),
-    senhaHash: await derivePasswordHash(password, salt),
-  };
-}
-
-async function verifyPassword(password, account) {
-  const salt = hexToBytes(account.senhaSalt);
-  const expectedHash = account.senhaHash;
-  const actualHash = await derivePasswordHash(password, salt);
-  let difference = expectedHash.length ^ actualHash.length;
-  for (let index = 0; index < Math.max(expectedHash.length, actualHash.length); index += 1) {
-    difference |= (expectedHash.charCodeAt(index) || 0) ^ (actualHash.charCodeAt(index) || 0);
-  }
-  return difference === 0;
-}
-
-function loadProfile() {
-  try {
-    const email = localStorage.getItem("gotrip-sessao");
-    if (!email) return { account: null, error: "" };
-    const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-    return { account: accounts[email] || null, error: "" };
-  } catch {
-    return { account: null, error: "Não foi possível carregar os dados do perfil salvos neste navegador." };
-  }
-}
-
-function saveProfile(profile) {
-  const email = localStorage.getItem("gotrip-sessao");
-  if (!email) return false;
-  const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-  accounts[email] = profile;
-  localStorage.setItem("gotrip-contas", JSON.stringify(accounts));
-  return true;
 }
 
 function objectOrEmpty(value) {
@@ -655,23 +661,36 @@ function optionOrFallback(value, options, fallback) {
   return options.includes(value) ? value : fallback;
 }
 
-function loadAccessibilityPreferences() {
-  const defaults = { fontSize: "normal", highContrast: false, reduceMotion: false };
-  try {
-    const saved = objectOrEmpty(JSON.parse(localStorage.getItem("gotrip-acessibilidade") || "{}"));
-    return {
-      fontSize: optionOrFallback(saved.fontSize, ["small", "normal", "large"], defaults.fontSize),
-      highContrast: Boolean(saved.highContrast),
-      reduceMotion: Boolean(saved.reduceMotion),
-    };
-  } catch {
-    return defaults;
-  }
+function defaultPreferences() {
+  return {
+    moeda: "BRL",
+    idioma: "pt-BR",
+    tipoViagem: "cultura",
+    orcamentoMedio: "",
+    cidadeOrigem: "",
+    notificacoes: {
+      lembretesAgenda: false,
+      ofertasDestinos: false,
+      canal: "nenhum",
+    },
+    aparencia: {
+      tema: "escuro",
+      tamanhoFonte: "normal",
+      altoContraste: false,
+      reduzirAnimacoes: false,
+    },
+    privacidade: {
+      perfil: "privado",
+      viagens: "somente-eu",
+      favoritos: "somente-eu",
+    },
+  };
 }
 
-function loadProfilePreferences(profile, theme, accessibility) {
-  const saved = objectOrEmpty(profile?.preferencias);
+function loadProfilePreferences(value) {
+  const saved = objectOrEmpty(value);
   const notifications = objectOrEmpty(saved.notificacoes);
+  const appearance = objectOrEmpty(saved.aparencia);
   const privacy = objectOrEmpty(saved.privacidade);
 
   return {
@@ -686,10 +705,10 @@ function loadProfilePreferences(profile, theme, accessibility) {
       canal: optionOrFallback(notifications.canal, ["email", "navegador", "nenhum"], "nenhum"),
     },
     aparencia: {
-      tema: theme,
-      tamanhoFonte: optionOrFallback(accessibility.fontSize, ["small", "normal", "large"], "normal"),
-      altoContraste: Boolean(accessibility.highContrast),
-      reduzirAnimacoes: Boolean(accessibility.reduceMotion),
+      tema: optionOrFallback(appearance.tema, ["escuro", "claro"], "escuro"),
+      tamanhoFonte: optionOrFallback(appearance.tamanhoFonte, ["small", "normal", "large"], "normal"),
+      altoContraste: Boolean(appearance.altoContraste),
+      reduzirAnimacoes: Boolean(appearance.reduzirAnimacoes),
     },
     privacidade: {
       perfil: optionOrFallback(privacy.perfil, ["privado", "publico"], "privado"),
@@ -702,6 +721,7 @@ function loadProfilePreferences(profile, theme, accessibility) {
 function SignupPage() {
   const navigate = useNavigate();
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   async function submit(event) {
     event.preventDefault();
@@ -709,19 +729,23 @@ function SignupPage() {
     const name = String(form.get("nome") || "").trim();
     const email = String(form.get("email") || "").trim().toLowerCase();
     const password = String(form.get("senha") || "");
-    try {
-      const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-      if (accounts[email]) {
-        setError("Já existe uma conta com este e-mail. Entre na sua conta.");
-        return;
-      }
-      const credentials = await createPasswordCredentials(password);
-      accounts[email] = { nome: name, email, viagens: [], lugares: [], ...credentials };
-      localStorage.setItem("gotrip-contas", JSON.stringify(accounts));
-      localStorage.setItem("gotrip-sessao", email);
+    setError("");
+    setNotice("");
+    const { data, error: signupError } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { full_name: name } },
+    });
+
+    if (signupError) {
+      setError(`Não foi possível criar a conta: ${signupError.message}`);
+      return;
+    }
+
+    if (data.session) {
       navigate("/perfil?aviso=conta-criada");
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível criar a conta. Verifique o navegador e tente novamente.");
+    } else {
+      setNotice("Conta criada. Confirme seu e-mail para poder entrar.");
     }
   }
 
@@ -736,6 +760,7 @@ function SignupPage() {
           <div className="campo"><label htmlFor="reg-email">E-mail</label><input id="reg-email" name="email" type="email" placeholder="exemplo@gotrip.com" autoComplete="email" required /></div>
           <div className="campo"><label htmlFor="reg-senha">Senha</label><input id="reg-senha" name="senha" type="password" placeholder="Mínimo de 8 caracteres" autoComplete="new-password" minLength={8} required /></div>
           {error && <p role="alert">{error}</p>}
+          {notice && <p className="aviso aviso-ok" role="status">{notice}</p>}
           <button type="submit">Criar conta</button>
         </form>
         <p>Já tem conta?</p>
@@ -754,24 +779,13 @@ function LoginPage() {
     const form = new FormData(event.currentTarget);
     const email = String(form.get("email") || "").trim().toLowerCase();
     const password = String(form.get("senha") || "");
-    try {
-      const accounts = JSON.parse(localStorage.getItem("gotrip-contas") || "{}");
-      const account = accounts[email];
-      if (!account) {
-        setError("Não encontramos uma conta com este e-mail neste navegador.");
-        return;
-      }
-      if (account.senhaHash || account.senhaSalt) {
-        if (!(await verifyPassword(password, account))) {
-          setError("A senha informada está incorreta.");
-          return;
-        }
-      }
-      localStorage.setItem("gotrip-sessao", email);
-      navigate(account.senhaHash && account.senhaSalt ? "/perfil?aviso=entrou" : "/perfil?aviso=senha-pendente");
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível acessar as contas salvas. Verifique os dados do navegador e tente novamente.");
+    setError("");
+    const { error: loginError } = await supabase.auth.signInWithPassword({ email, password });
+    if (loginError) {
+      setError(`Não foi possível entrar: ${loginError.message}`);
+      return;
     }
+    navigate("/perfil?aviso=entrou");
   }
 
   return (
@@ -793,12 +807,13 @@ function LoginPage() {
   );
 }
 
-function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChange }) {
+function ProfilePage({ user, authLoading, preferences, onPreferencesChange }) {
   const [params] = useSearchParams();
-  const [initialProfile] = useState(loadProfile);
-  const [profile, setProfile] = useState(initialProfile.account);
-  const [storageError, setStorageError] = useState(initialProfile.error);
-  const [preferences, setPreferences] = useState(() => loadProfilePreferences(initialProfile.account, theme, accessibility));
+  const [profile, setProfile] = useState(null);
+  const [trips, setTrips] = useState([]);
+  const [visited, setVisited] = useState([]);
+  const [dataLoading, setDataLoading] = useState(Boolean(user));
+  const [dataError, setDataError] = useState("");
   const [trip, setTrip] = useState("");
   const [place, setPlace] = useState("");
   const [loggedOut, setLoggedOut] = useState(false);
@@ -808,32 +823,48 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
   const welcome = params.get("aviso");
 
   useEffect(() => {
-    setPreferences((current) => ({
-      ...current,
-      aparencia: {
-        ...current.aparencia,
-        tema: theme,
-        tamanhoFonte: accessibility.fontSize,
-        altoContraste: accessibility.highContrast,
-        reduzirAnimacoes: accessibility.reduceMotion,
-      },
-    }));
-  }, [theme, accessibility]);
+    let active = true;
 
-  function updateProfile(next) {
-    try {
-      if (!saveProfile(next)) {
-        setStorageError("Sua sessão não está ativa. Entre novamente para salvar alterações.");
-        return false;
+    async function loadProfileData() {
+      if (!user) {
+        setProfile(null);
+        setTrips([]);
+        setVisited([]);
+        setDataLoading(false);
+        setDataError("");
+        return;
       }
-      setProfile(next);
-      setStorageError("");
-      return true;
-    } catch {
-      setStorageError("Não foi possível salvar suas alterações. Verifique o espaço disponível no navegador e tente novamente.");
-      return false;
+
+      setDataLoading(true);
+      setDataError("");
+      setProfile(null);
+      setTrips([]);
+      setVisited([]);
+      const [profileResult, tripsResult, placesResult, preferencesResult] = await Promise.all([
+        supabase.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
+        supabase.from("trips").select("id, destination").order("created_at", { ascending: true }),
+        supabase.from("user_places").select("id, name").eq("place_status", "visited").order("created_at", { ascending: true }),
+        supabase.from("user_preferences").select("preferences").eq("user_id", user.id).maybeSingle(),
+      ]);
+
+      if (!active) return;
+      const failedResult = [profileResult, tripsResult, placesResult, preferencesResult].find((result) => result.error);
+      if (failedResult) {
+        setDataError(`Não foi possível carregar os dados do Supabase: ${failedResult.error.message}`);
+      } else {
+        setProfile(profileResult.data || { full_name: user.user_metadata?.full_name || "" });
+        setTrips(tripsResult.data || []);
+        setVisited(placesResult.data || []);
+        onPreferencesChange(loadProfilePreferences(preferencesResult.data?.preferences));
+      }
+      setDataLoading(false);
     }
-  }
+
+    loadProfileData();
+    return () => {
+      active = false;
+    };
+  }, [user, onPreferencesChange]);
 
   async function changePassword(event) {
     event.preventDefault();
@@ -850,53 +881,54 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
       return;
     }
 
-    try {
-      if ((profile.senhaHash || profile.senhaSalt) && !(await verifyPassword(currentPassword, profile))) {
-        setPasswordError("A senha atual está incorreta.");
-        return;
-      }
-      const credentials = await createPasswordCredentials(newPassword);
-      if (updateProfile({ ...profile, ...credentials })) {
-        setPasswordNotice("Senha alterada com sucesso.");
-        form.reset();
-      }
-    } catch (error) {
-      setPasswordError(error instanceof Error ? error.message : "Não foi possível alterar a senha. Tente novamente.");
+    const { error: signinError } = await supabase.auth.signInWithPassword({
+      email: user.email,
+      password: currentPassword,
+    });
+    if (signinError) {
+      setPasswordError(`A senha atual não confere: ${signinError.message}`);
+      return;
     }
+
+    const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
+    if (updateError) {
+      setPasswordError(`Não foi possível alterar a senha: ${updateError.message}`);
+      return;
+    }
+    setPasswordNotice("Senha alterada com sucesso.");
+    form.reset();
   }
 
-  function savePreferences(event) {
+  async function savePreferences(event) {
     event.preventDefault();
     setSettingsNotice("");
-    if (updateProfile({ ...profile, preferencias: preferences })) {
-      onThemeChange(preferences.aparencia.tema);
-      onAccessibilityChange({
-        fontSize: preferences.aparencia.tamanhoFonte,
-        highContrast: preferences.aparencia.altoContraste,
-        reduceMotion: preferences.aparencia.reduzirAnimacoes,
-      });
-      setSettingsNotice("Preferências guardadas neste navegador.");
+    const { error } = await supabase
+      .from("user_preferences")
+      .upsert({ user_id: user.id, preferences }, { onConflict: "user_id" });
+    if (error) {
+      setSettingsNotice(`Não foi possível salvar as preferências: ${error.message}`);
+    } else {
+      setSettingsNotice("Preferências salvas no Supabase.");
     }
   }
 
-  function logout() {
-    try {
-      localStorage.removeItem("gotrip-sessao");
-      setProfile(null);
-      setLoggedOut(true);
-    } catch {
-      setStorageError("Não foi possível sair da conta. Tente novamente.");
+  async function logout() {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      setDataError(`Não foi possível sair da conta: ${error.message}`);
+      return;
     }
+    setLoggedOut(true);
   }
 
   function updatePreference(field, value) {
     setSettingsNotice("");
-    setPreferences((current) => ({ ...current, [field]: value }));
+    onPreferencesChange((current) => ({ ...current, [field]: value }));
   }
 
   function updatePreferenceGroup(group, field, value) {
     setSettingsNotice("");
-    setPreferences((current) => ({
+    onPreferencesChange((current) => ({
       ...current,
       [group]: { ...current[group], [field]: value },
     }));
@@ -904,42 +936,57 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
 
   function applyAppearance(field, value) {
     setSettingsNotice("Aparência aplicada imediatamente.");
-    setPreferences((current) => ({
-      ...current,
-      aparencia: { ...current.aparencia, [field]: value },
-    }));
+    updatePreferenceGroup("aparencia", field, value);
+  }
 
-    if (field === "tema") {
-      onThemeChange(value);
+  async function addTrip(event) {
+    event.preventDefault();
+    const destination = trip.trim();
+    if (!destination || !user) return;
+    setDataError("");
+    const { data, error } = await supabase
+      .from("trips")
+      .insert({ user_id: user.id, destination })
+      .select("id, destination")
+      .single();
+    if (error) {
+      setDataError(`Não foi possível salvar a viagem: ${error.message}`);
       return;
     }
-
-    const accessibilityField = {
-      tamanhoFonte: "fontSize",
-      altoContraste: "highContrast",
-      reduzirAnimacoes: "reduceMotion",
-    }[field];
-    onAccessibilityChange((current) => ({ ...current, [accessibilityField]: value }));
+    setTrips((current) => [...current, data]);
+    setTrip("");
   }
 
-  function addItem(event, value, field, setter) {
+  async function addVisitedPlace(event) {
     event.preventDefault();
-    const text = value.trim();
-    if (!text || !profile) return;
-    updateProfile({ ...profile, [field]: [...(profile[field] || []), text] });
-    setter("");
+    const name = place.trim();
+    if (!name || !user) return;
+    setDataError("");
+    const { data, error } = await supabase
+      .from("user_places")
+      .insert({ user_id: user.id, name, place_status: "visited" })
+      .select("id, name")
+      .single();
+    if (error) {
+      setDataError(`Não foi possível salvar o lugar: ${error.message}`);
+      return;
+    }
+    setVisited((current) => [...current, data]);
+    setPlace("");
   }
 
-  function removeItem(field, index) {
-    updateProfile({ ...profile, [field]: profile[field].filter((_, itemIndex) => itemIndex !== index) });
+  async function removeItem(table, id, updateItems) {
+    setDataError("");
+    const { error } = await supabase.from(table).delete().eq("id", id);
+    if (error) {
+      setDataError(`Não foi possível remover o item: ${error.message}`);
+      return;
+    }
+    updateItems((current) => current.filter((item) => item.id !== id));
   }
 
-  const trips = profile?.viagens || [];
-  const visited = profile?.lugares || [];
-  const countries = [...new Set(trips.map((value) => value.split(",")[1]?.trim()).filter(Boolean))];
+  const countries = [...new Set(trips.map((item) => item.destination.split(",")[1]?.trim()).filter(Boolean))];
   const notice = welcome === "entrou" ? "Você entrou na sua conta." : welcome === "conta-criada" ? "Sua conta foi criada com sucesso." : "";
-  const passwordPending = welcome === "senha-pendente";
-  const hasPassword = Boolean(profile?.senhaSalt && profile?.senhaHash);
   const currencySymbol = preferences.moeda === "USD" ? "US$" : preferences.moeda === "EUR" ? "€" : "R$";
 
   return (
@@ -947,17 +994,18 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
       <section aria-labelledby="titulo-perfil">
         <BackLink />
         {notice && <p className="aviso aviso-ok" role="status"><i className="fa-solid fa-circle-check" aria-hidden="true" /> {notice}</p>}
-        {passwordPending && <p className="aviso" role="status"><i className="fa-solid fa-circle-info" aria-hidden="true" /> Esta conta ainda não tinha uma senha salva. Você pode criar uma em Configurações.</p>}
-        {!profile && (
+        {authLoading && <p role="status">Verificando sua sessão...</p>}
+        {!authLoading && !user && (
           <p className="aviso" role="status">
             <i className="fa-solid fa-circle-info" aria-hidden="true" />
             <span>Você ainda não entrou. <AppLink to="/login">Entrar</AppLink> ou <AppLink to="/cadastro">criar conta</AppLink>.</span>
           </p>
         )}
-        {storageError && <p className="aviso" role="alert">{storageError}</p>}
+        {dataLoading && <p role="status">Carregando seus dados do Supabase...</p>}
+        {dataError && <p className="aviso" role="alert">{dataError}</p>}
         <div className="perfil-topo">
-          <span className="avatar" aria-hidden="true">{profile?.nome?.charAt(0).toUpperCase() || "?"}</span>
-          <h1 id="titulo-perfil">{profile?.nome || "Visitante"}</h1>
+          <span className="avatar" aria-hidden="true">{profile?.full_name?.charAt(0).toUpperCase() || "?"}</span>
+          <h1 id="titulo-perfil">{profile?.full_name || "Visitante"}</h1>
           <p>Viajante</p>
         </div>
         <dl className="estatisticas">
@@ -969,30 +1017,30 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
       <section className="menu-perfil" aria-label="Minhas informações">
         <details open>
           <summary><span><i className="fa-solid fa-plane icone-primaria" aria-hidden="true" />Minhas viagens</span></summary>
-          <form className="formulario campo-acrescentar" onSubmit={(event) => addItem(event, trip, "viagens", setTrip)}>
+          <form className="formulario campo-acrescentar" onSubmit={addTrip}>
             <label htmlFor="nova-viagem">Acrescentar viagem</label>
-            <div className="campo-busca"><input id="nova-viagem" type="text" placeholder="Cidade, País — ex.: Roma, Itália" autoComplete="off" value={trip} onChange={(event) => setTrip(event.target.value)} /><button type="submit">Acrescentar</button></div>
+            <div className="campo-busca"><input id="nova-viagem" type="text" placeholder="Cidade, País — ex.: Roma, Itália" autoComplete="off" value={trip} onChange={(event) => setTrip(event.target.value)} disabled={!user || dataLoading} /><button type="submit" disabled={!user || dataLoading}>Acrescentar</button></div>
           </form>
           <ul className="lista-simples">
-            {trips.length === 0 && <li>Nenhuma viagem anotada ainda.</li>}
-            {trips.map((item, index) => <li key={`${item}-${index}`}><span>{item}</span><button type="button" className="agenda-tirar" onClick={() => removeItem("viagens", index)}>Tirar</button></li>)}
+            {trips.length === 0 && !dataLoading && <li>Nenhuma viagem anotada ainda.</li>}
+            {trips.map((item) => <li key={item.id}><span>{item.destination}</span><button type="button" className="agenda-tirar" onClick={() => removeItem("trips", item.id, setTrips)}>Tirar</button></li>)}
           </ul>
         </details>
         <details open>
           <summary><span><i className="fa-solid fa-location-dot icone-verde" aria-hidden="true" />Lugares que já visitei</span></summary>
-          <form className="formulario campo-acrescentar" onSubmit={(event) => addItem(event, place, "lugares", setPlace)}>
+          <form className="formulario campo-acrescentar" onSubmit={addVisitedPlace}>
             <label htmlFor="novo-lugar">Acrescentar lugar</label>
-            <div className="campo-busca"><input id="novo-lugar" type="text" placeholder="Ex.: Coliseu" autoComplete="off" value={place} onChange={(event) => setPlace(event.target.value)} /><button type="submit">Acrescentar</button></div>
+            <div className="campo-busca"><input id="novo-lugar" type="text" placeholder="Ex.: Coliseu" autoComplete="off" value={place} onChange={(event) => setPlace(event.target.value)} disabled={!user || dataLoading} /><button type="submit" disabled={!user || dataLoading}>Acrescentar</button></div>
           </form>
           <ul className="chips">
-            {visited.length === 0 && <li>Nenhum lugar anotado ainda.</li>}
-            {visited.map((item, index) => <li key={`${item}-${index}`}>{item} <button type="button" aria-label={`Remover ${item}`} onClick={() => removeItem("lugares", index)}>×</button></li>)}
+            {visited.length === 0 && !dataLoading && <li>Nenhum lugar anotado ainda.</li>}
+            {visited.map((item) => <li key={item.id}>{item.name} <button type="button" aria-label={`Remover ${item.name}`} onClick={() => removeItem("user_places", item.id, setVisited)}>×</button></li>)}
           </ul>
         </details>
-        {profile && !loggedOut && (
+        {user && !loggedOut && !dataLoading && (
           <details>
             <summary><span><i className="fa-solid fa-gear icone-laranja" aria-hidden="true" />Configurações</span></summary>
-            <p>Esta conta e estas preferências ficam salvas apenas neste navegador.</p>
+            <p>Suas preferências são salvas no Supabase e sincronizadas com sua conta.</p>
             <form className="formulario configuracoes-form" onSubmit={savePreferences}>
               <fieldset className="configuracoes-grupo">
                 <legend>Preferências de viagem</legend>
@@ -1121,21 +1169,18 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
                 </div>
               </fieldset>
 
-              {settingsNotice && <p className="aviso aviso-ok" role="status">{settingsNotice}</p>}
+              {settingsNotice && <p className={`aviso${settingsNotice.startsWith("Não foi") ? "" : " aviso-ok"}`} role={settingsNotice.startsWith("Não foi") ? "alert" : "status"}>{settingsNotice}</p>}
               <button type="submit">Salvar configurações</button>
             </form>
 
             <section className="configuracoes-senha" aria-labelledby="titulo-senha">
               <h3 id="titulo-senha">Senha</h3>
               <p>Não reutilize uma senha de outros serviços.</p>
-            {!hasPassword && <p>Defina uma senha para proteger esta conta neste navegador.</p>}
             <form className="formulario campo-acrescentar" onSubmit={changePassword}>
-              {hasPassword && (
-                <div className="campo">
-                  <label htmlFor="senha-atual">Senha atual</label>
-                  <input id="senha-atual" name="senha-atual" type="password" autoComplete="current-password" required />
-                </div>
-              )}
+              <div className="campo">
+                <label htmlFor="senha-atual">Senha atual</label>
+                <input id="senha-atual" name="senha-atual" type="password" autoComplete="current-password" required />
+              </div>
               <div className="campo">
                 <label htmlFor="senha-nova">Nova senha</label>
                 <input id="senha-nova" name="senha-nova" type="password" autoComplete="new-password" minLength={8} required />
@@ -1146,13 +1191,13 @@ function ProfilePage({ theme, onThemeChange, accessibility, onAccessibilityChang
               </div>
               {passwordError && <p className="aviso" role="alert">{passwordError}</p>}
               {passwordNotice && <p className="aviso aviso-ok" role="status">{passwordNotice}</p>}
-              <button type="submit">{hasPassword ? "Alterar senha" : "Criar senha"}</button>
+              <button type="submit">Alterar senha</button>
             </form>
             </section>
           </details>
         )}
       </section>
-      {profile && !loggedOut && (
+      {user && !loggedOut && (
         <button className="btn btn-perigo" type="button" onClick={logout}><i className="fa-solid fa-right-from-bracket" aria-hidden="true" /> Sair da conta</button>
       )}
       {loggedOut && <AppLink className="btn" to="/login">Entrar novamente</AppLink>}
@@ -1198,9 +1243,9 @@ function HelpPage() {
     ["Posso ver lugares fechados no mapa?", "Sim. No mapa de cada cidade, os lugares fechados aparecem com marcador vermelho."],
     ["Como vejo o roteiro de uma viagem?", "Abra a Agenda e escolha o dia. Você pode adicionar ou remover atividades."],
     ["Quais dados preciso para criar a conta?", "Nome completo, e-mail e senha."],
-    ["Como altero minha senha?", "No Perfil, abra Configurações e informe sua senha atual e a nova. Contas antigas sem senha salva podem definir uma senha inicial."],
-    ["Como guardo minhas preferências?", "No Perfil, abra Configurações, escolha suas opções e clique em Salvar configurações. Elas ficam salvas neste navegador."],
-    ["As configurações de privacidade publicam meu perfil?", "Não. No momento, a conta e os dados ficam apenas neste navegador; não há compartilhamento entre usuários."],
+    ["Como altero minha senha?", "No Perfil, abra Configurações e informe sua senha atual e a nova."],
+    ["Como guardo minhas preferências?", "No Perfil, abra Configurações, escolha suas opções e clique em Salvar configurações. Elas ficam salvas na sua conta Supabase."],
+    ["As configurações de privacidade publicam meu perfil?", "Não. O perfil, as viagens e os lugares salvos são privados e protegidos por políticas RLS; cada usuário acessa apenas os próprios dados."],
   ];
   return (
     <main id="conteudo">
@@ -1223,7 +1268,7 @@ function TermsPage() {
         <h2>Informações de viagem</h2>
         <p>Descrições, horários e outras informações podem mudar. Confirme dados importantes diretamente com os locais e prestadores oficiais antes de viajar.</p>
         <h2>Conta e dados</h2>
-        <p>A conta, a agenda e as preferências são armazenadas localmente neste navegador. Atualmente, não há sincronização entre dispositivos, perfil público ou envio de notificações.</p>
+        <p>A conta é gerenciada pelo Supabase Auth. A agenda, o perfil e as preferências são salvos no Supabase e protegidos por políticas RLS. Notificações automáticas e compartilhamento de perfil ainda não estão disponíveis.</p>
         <h2>Serviços externos</h2>
         <p>Mapas e algumas imagens podem ser carregados de serviços externos, sujeitos aos termos e políticas dos respectivos provedores.</p>
       </section>
@@ -1237,14 +1282,14 @@ function PrivacyPage() {
       <section aria-labelledby="titulo-privacidade">
         <BackLink to="/perfil">Voltar ao perfil</BackLink>
         <h1 id="titulo-privacidade">Política de privacidade</h1>
-        <p>Esta versão do GoTrip guarda os dados da conta no armazenamento local do navegador, não em uma conta central no servidor.</p>
+        <p>O Supabase Auth gerencia os dados de autenticação. O perfil, as viagens, os lugares visitados, a agenda e as preferências são salvos no banco de dados do Supabase, com políticas RLS para restringir o acesso aos dados de cada usuário.</p>
         <ul className="lista-simples">
-          <li>Perfil: nome, e-mail, viagens, lugares e preferências.</li>
-          <li>Segurança: hash e salt da senha, sem guardar a senha em texto simples.</li>
-          <li>Agenda: atividades e horários planejados.</li>
-          <li>Aparência: tema e opções de acessibilidade.</li>
+          <li>Autenticação: e-mail e senha gerenciados pelo Supabase Auth.</li>
+          <li>Perfil: nome, viagens, lugares visitados e preferências.</li>
+          <li>Agenda: atividades, datas e horários planejados.</li>
+          <li>Aparência: tema e opções de acessibilidade da conta.</li>
         </ul>
-        <p>Esses dados não são sincronizados nem compartilhados com outros usuários. Outras pessoas que tenham acesso ao mesmo navegador ou dispositivo podem acessar os dados salvos. Apagar os dados do site no navegador também remove essas informações.</p>
+        <p>Os dados pessoais são sincronizados ao entrar na mesma conta e não são compartilhados com outros usuários. O Supabase usa tokens de sessão no navegador para manter o acesso autenticado.</p>
         <p>Ao abrir o mapa ou carregar imagens externas, o navegador faz solicitações aos respectivos provedores, que podem receber dados técnicos da conexão. Consulte as políticas desses serviços para saber como tratam esses dados.</p>
         <p>O GoTrip não envia e-mails de marketing nem notificações automáticas nesta versão.</p>
       </section>
@@ -1289,7 +1334,7 @@ function SupportPage() {
     ]],
     ["Cadastro e login", [
       ["Como criar uma conta?", "Abra Criar conta, informe nome, e-mail e senha e envie o formulário."],
-      ["Como entrar na minha conta?", "Informe o e-mail usado no cadastro. As contas ficam salvas neste navegador."],
+      ["Como entrar na minha conta?", "Informe o e-mail e a senha usados no cadastro do Supabase Auth."],
     ]],
     ["Destinos e perfil", [
       ["Como ver informações de um lugar?", "Abra Destinos e escolha um ponto turístico para consultar os detalhes."],
@@ -1316,20 +1361,55 @@ function NotFoundPage() {
 
 export default function App() {
   const location = useLocation();
-  const [theme, setTheme] = useState(() => {
-    try { return localStorage.getItem("gotrip-tema") === "claro" ? "claro" : "escuro"; } catch { return "escuro"; }
-  });
-  const [accessibility, setAccessibility] = useState(loadAccessibilityPreferences);
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState("");
+  const [preferences, setPreferences] = useState(defaultPreferences);
+  const theme = preferences.aparencia.tema;
+
+  useEffect(() => {
+    if (!supabase) {
+      setAuthLoading(false);
+      return undefined;
+    }
+
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      const nextUser = session?.user || null;
+      setUser(nextUser);
+      setAuthLoading(false);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") setPreferences(defaultPreferences());
+    });
+
+    async function loadSession() {
+      const { data, error } = await supabase.auth.getSession();
+      if (!active) return;
+      if (error) setAuthError(`Não foi possível verificar a sessão: ${error.message}`);
+      setUser(data.session?.user || null);
+      setAuthLoading(false);
+    }
+
+    loadSession().catch((error) => {
+      if (!active) return;
+      setAuthError(`Não foi possível conectar à autenticação: ${error.message}`);
+      setAuthLoading(false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
   const currentPath = ["/index", "/index.html", "/home.html"].includes(location.pathname) ? "/" : location.pathname;
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    document.documentElement.setAttribute("data-tamanho-fonte", accessibility.fontSize);
-    document.documentElement.setAttribute("data-alto-contraste", String(accessibility.highContrast));
-    document.documentElement.setAttribute("data-reduzir-animacoes", String(accessibility.reduceMotion));
-    try { localStorage.setItem("gotrip-tema", theme); } catch { /* The theme remains available for this session. */ }
-    try { localStorage.setItem("gotrip-acessibilidade", JSON.stringify(accessibility)); } catch { /* Accessibility settings remain available for this session. */ }
-  }, [theme, accessibility]);
+    document.documentElement.setAttribute("data-tamanho-fonte", preferences.aparencia.tamanhoFonte);
+    document.documentElement.setAttribute("data-alto-contraste", String(preferences.aparencia.altoContraste));
+    document.documentElement.setAttribute("data-reduzir-animacoes", String(preferences.aparencia.reduzirAnimacoes));
+  }, [theme, preferences.aparencia]);
 
   useEffect(() => {
     const path = location.pathname;
@@ -1338,10 +1418,29 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
+  if (!isSupabaseConfigured) {
+    return (
+      <main id="conteudo">
+        <section>
+          <h1>Configure o Supabase</h1>
+          <p>Crie um arquivo <code>.env.local</code> com <code>VITE_SUPABASE_URL</code> e <code>VITE_SUPABASE_PUBLISHABLE_KEY</code>, usando os valores do painel do projeto, e reinicie o servidor.</p>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <>
       <a className="skip-link" href="#conteudo">Pular para o conteúdo</a>
-      <Header theme={theme} currentPath={currentPath} onToggleTheme={() => setTheme((value) => value === "claro" ? "escuro" : "claro")} />
+      <Header
+        theme={theme}
+        currentPath={currentPath}
+        onToggleTheme={() => setPreferences((current) => ({
+          ...current,
+          aparencia: { ...current.aparencia, tema: current.aparencia.tema === "claro" ? "escuro" : "claro" },
+        }))}
+      />
+      {authError && <p className="aviso" role="alert">{authError}</p>}
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/index.html" element={<HomePage />} />
@@ -1356,10 +1455,10 @@ export default function App() {
         <Route path="/detalhes.html" element={<AttractionPage />} />
         <Route path="/mapa" element={<MapPage />} />
         <Route path="/mapa.html" element={<MapPage />} />
-        <Route path="/agenda" element={<AgendaPage />} />
-        <Route path="/agenda.html" element={<AgendaPage />} />
-        <Route path="/perfil" element={<ProfilePage theme={theme} onThemeChange={setTheme} accessibility={accessibility} onAccessibilityChange={setAccessibility} />} />
-        <Route path="/perfil.html" element={<ProfilePage theme={theme} onThemeChange={setTheme} accessibility={accessibility} onAccessibilityChange={setAccessibility} />} />
+        <Route path="/agenda" element={<AgendaPage user={user} authLoading={authLoading} />} />
+        <Route path="/agenda.html" element={<AgendaPage user={user} authLoading={authLoading} />} />
+        <Route path="/perfil" element={<ProfilePage user={user} authLoading={authLoading} preferences={preferences} onPreferencesChange={setPreferences} />} />
+        <Route path="/perfil.html" element={<ProfilePage user={user} authLoading={authLoading} preferences={preferences} onPreferencesChange={setPreferences} />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/login.html" element={<LoginPage />} />
         <Route path="/cadastro" element={<SignupPage />} />

@@ -45,7 +45,15 @@ Para gerar a versão de produção, execute `npm run build`. Os arquivos finais 
 
 O esquema inicial do banco está em [`supabase/schema.sql`](./supabase/schema.sql). Execute o arquivo no SQL Editor do projeto Supabase. Ele cria o catálogo de cidades e atrações, perfis, viagens, itens da agenda, lugares salvos e preferências, com RLS habilitado. O catálogo permite leitura pública; os dados pessoais só podem ser acessados pelo usuário autenticado correspondente.
 
-O frontend atual ainda salva contas e dados no navegador; executar o SQL não conecta a aplicação ao Supabase.
+Para conectar o frontend:
+
+1. Copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` com os valores do projeto Supabase.
+2. Reinicie o Vite com `npm run dev`. No Vercel, configure as mesmas variáveis em **Settings → Environment Variables** e faça um novo deploy.
+3. Configure em Supabase Auth as URLs locais e de produção para confirmação de e-mail e redirecionamentos.
+
+O cadastro e login usam Supabase Auth; perfil, viagens, lugares visitados, agenda e preferências são lidos e gravados no Supabase. O SDK mantém tokens de sessão no navegador para preservar o login, mas os dados pessoais ficam no servidor. Nunca use uma chave `service_role` no frontend.
+
+Contas e dados que foram salvos anteriormente no `localStorage` não são migrados automaticamente. Os usuários precisam criar uma conta no Supabase Auth; viagens e lugares antigos devem ser cadastrados novamente.
 
 ## Quem fez o quê
 

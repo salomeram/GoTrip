@@ -41,6 +41,12 @@ Organizar uma viagem pode ser complicado, principalmente quando é necessário p
 
 Para gerar a versão de produção, execute `npm run build`. Os arquivos finais ficam em `dist/`.
 
+## Supabase
+
+O esquema inicial do banco está em [`supabase/schema.sql`](./supabase/schema.sql). Execute o arquivo no SQL Editor do projeto Supabase. Ele cria o catálogo de cidades e atrações, perfis, viagens, itens da agenda, lugares salvos e preferências, com RLS habilitado. O catálogo permite leitura pública; os dados pessoais só podem ser acessados pelo usuário autenticado correspondente.
+
+O frontend atual ainda salva contas e dados no navegador; executar o SQL não conecta a aplicação ao Supabase.
+
 ## Quem fez o quê
 
 | Integrante | Parte |

@@ -49,7 +49,9 @@ Para conectar o frontend:
 
 1. Copie `.env.example` para `.env.local` e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY` com os valores do projeto Supabase.
 2. Reinicie o Vite com `npm run dev`. No Vercel, configure as mesmas variáveis em **Settings → Environment Variables** e faça um novo deploy.
-3. Configure em Supabase Auth as URLs locais e de produção para confirmação de e-mail e redirecionamentos.
+3. Em **Authentication → URL Configuration** no Supabase, permita os redirecionamentos de confirmação e recuperação de senha. Adicione, entre as URLs permitidas:
+   - `http://localhost:5173/redefinir-senha`
+   - `https://go-trip-equipe.vercel.app/redefinir-senha`
 
 O cadastro e login usam Supabase Auth; perfil, viagens, lugares visitados, agenda e preferências são lidos e gravados no Supabase. O SDK mantém tokens de sessão no navegador para preservar o login, mas os dados pessoais ficam no servidor. Nunca use uma chave `service_role` no frontend.
 

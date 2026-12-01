@@ -13,6 +13,8 @@ const pageTitles = {
   "/perfil": "Perfil",
   "/login": "Entrar",
   "/cadastro": "Criar conta",
+  "/recuperar-senha": "Recuperar senha",
+  "/redefinir-senha": "Redefinir senha",
   "/sobre-a-equipe": "Sobre a equipe",
   "/como-funciona": "Como funciona",
   "/ajuda": "Ajuda",
@@ -798,10 +800,139 @@ function LoginPage() {
           <div className="campo"><label htmlFor="login-email">E-mail</label><input id="login-email" name="email" type="email" placeholder="exemplo@gotrip.com" autoComplete="email" required /></div>
           <div className="campo"><label htmlFor="login-senha">Senha</label><input id="login-senha" name="senha" type="password" placeholder="••••••••" autoComplete="current-password" required /></div>
           {error && <p role="alert">{error}</p>}
+          <AppLink to="/recuperar-senha">Esqueci minha senha</AppLink>
           <button type="submit">Entrar <i className="fa-solid fa-arrow-right" aria-hidden="true" /></button>
         </form>
         <p>Não tem uma conta?</p>
         <AppLink className="btn btn-secundario" to="/cadastro">Criar conta</AppLink>
+      </section>
+    </main>
+  );
+}
+
+function ForgotPasswordPage() {
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const email = String(form.get("email") || "").trim().toLowerCase();
+    setError("");
+    setNotice("");
+
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/redefinir-senha`,
+    });
+
+    if (resetError) {
+      setError(`Não foi possível enviar o e-mail de recuperação: ${resetError.message}`);
+      return;
+    }
+
+    setNotice("Se houver uma conta com esse e-mail, enviaremos um link para redefinir a senha.");
+  }
+
+  return (
+    <main id="conteudo">
+      <section aria-labelledby="titulo-recuperar-senha">
+        <BackLink to="/login">Voltar para o login</BackLink>
+        <h1 id="titulo-recuperar-senha">Esqueci minha senha</h1>
+        <p>Informe o e-mail da sua conta para receber um link de recuperação.</p>
+        <form className="formulario" onSubmit={submit}>
+          <div className="campo"><label htmlFor="recuperar-email">E-mail</label><input id="recuperar-email" name="email" type="email" autoComplete="email" required /></div>
+          {error && <p role="alert">{error}</p>}
+          {notice && <p className="aviso aviso-ok" role="status">{notice}</p>}
+          <button type="submit">Enviar link de recuperação</button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function ResetPasswordPage() {
+  const navigate = useNavigate();
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [checkingRecovery, setCheckingRecovery] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (event === "PASSWORD_RECOVERY" && session) {
+        setRecoveryReady(true);
+        setCheckingRecovery(false);
+        setError("");
+      }
+    });
+    const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    const hasRecoveryCallback = hashParams.get("type") === "recovery"
+      || new URLSearchParams(window.location.search).has("code");
+
+    if (hasRecoveryCallback) {
+      supabase.auth.getSession().then(({ data, error: sessionError }) => {
+        if (!active) return;
+        if (sessionError) {
+          setError(`Não foi possível validar o link: ${sessionError.message}`);
+        } else if (data.session) {
+          setRecoveryReady(true);
+        } else {
+          setError("O link de recuperação é inválido ou expirou. Solicite um novo.");
+        }
+        setCheckingRecovery(false);
+      });
+    } else {
+      setCheckingRecovery(false);
+    }
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  async function submit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get("senha") || "");
+    const confirmation = String(form.get("confirmacao") || "");
+    setError("");
+
+    if (password !== confirmation) {
+      setError("A confirmação não corresponde à nova senha.");
+      return;
+    }
+
+    const { error: updateError } = await supabase.auth.updateUser({ password });
+    if (updateError) {
+      setError(`Não foi possível redefinir a senha: ${updateError.message}`);
+      return;
+    }
+
+    navigate("/perfil?aviso=senha-alterada");
+  }
+
+  return (
+    <main id="conteudo">
+      <section aria-labelledby="titulo-redefinir-senha">
+        <BackLink to="/login">Voltar para o login</BackLink>
+        <h1 id="titulo-redefinir-senha">Redefinir senha</h1>
+        {checkingRecovery && <p role="status">Validando o link de recuperação...</p>}
+        {!checkingRecovery && !recoveryReady && (
+          <>
+            {error ? <p role="alert">{error}</p> : <p>Abra o link de recuperação enviado ao seu e-mail para escolher uma nova senha.</p>}
+            <AppLink to="/recuperar-senha">Solicitar outro link</AppLink>
+          </>
+        )}
+        {recoveryReady && (
+          <form className="formulario" onSubmit={submit}>
+            <div className="campo"><label htmlFor="nova-senha">Nova senha</label><input id="nova-senha" name="senha" type="password" autoComplete="new-password" minLength={8} required /></div>
+            <div className="campo"><label htmlFor="confirmar-nova-senha">Confirmar nova senha</label><input id="confirmar-nova-senha" name="confirmacao" type="password" autoComplete="new-password" minLength={8} required /></div>
+            {error && <p role="alert">{error}</p>}
+            <button type="submit">Salvar nova senha</button>
+          </form>
+        )}
       </section>
     </main>
   );
@@ -986,7 +1117,7 @@ function ProfilePage({ user, authLoading, preferences, onPreferencesChange }) {
   }
 
   const countries = [...new Set(trips.map((item) => item.destination.split(",")[1]?.trim()).filter(Boolean))];
-  const notice = welcome === "entrou" ? "Você entrou na sua conta." : welcome === "conta-criada" ? "Sua conta foi criada com sucesso." : "";
+  const notice = welcome === "entrou" ? "Você entrou na sua conta." : welcome === "conta-criada" ? "Sua conta foi criada com sucesso." : welcome === "senha-alterada" ? "Sua senha foi redefinida com sucesso." : "";
   const currencySymbol = preferences.moeda === "USD" ? "US$" : preferences.moeda === "EUR" ? "€" : "R$";
 
   return (
@@ -1244,6 +1375,7 @@ function HelpPage() {
     ["Como vejo o roteiro de uma viagem?", "Abra a Agenda e escolha o dia. Você pode adicionar ou remover atividades."],
     ["Quais dados preciso para criar a conta?", "Nome completo, e-mail e senha."],
     ["Como altero minha senha?", "No Perfil, abra Configurações e informe sua senha atual e a nova."],
+    ["Como recupero minha senha?", "No login, selecione “Esqueci minha senha” e siga o link enviado ao seu e-mail."],
     ["Como guardo minhas preferências?", "No Perfil, abra Configurações, escolha suas opções e clique em Salvar configurações. Elas ficam salvas na sua conta Supabase."],
     ["As configurações de privacidade publicam meu perfil?", "Não. O perfil, as viagens e os lugares salvos são privados e protegidos por políticas RLS; cada usuário acessa apenas os próprios dados."],
   ];
@@ -1463,6 +1595,10 @@ export default function App() {
         <Route path="/login.html" element={<LoginPage />} />
         <Route path="/cadastro" element={<SignupPage />} />
         <Route path="/cadastro.html" element={<SignupPage />} />
+        <Route path="/recuperar-senha" element={<ForgotPasswordPage />} />
+        <Route path="/recuperar-senha.html" element={<ForgotPasswordPage />} />
+        <Route path="/redefinir-senha" element={<ResetPasswordPage />} />
+        <Route path="/redefinir-senha.html" element={<ResetPasswordPage />} />
         <Route path="/sobre-a-equipe" element={<AboutPage />} />
         <Route path="/sobre_a_equipe" element={<AboutPage />} />
         <Route path="/sobre_a_equipe.html" element={<AboutPage />} />

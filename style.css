@@ -425,6 +425,11 @@ input:focus { border-color: var(--cor-primaria); }
   margin-top: var(--espaco-2);
 }
 
+.logo-portada {
+  width: min(100%, 14rem);
+  height: auto;
+}
+
 /* --- Cartão genérico ---------------------------------------------------- */
 .cartao,
 main article {

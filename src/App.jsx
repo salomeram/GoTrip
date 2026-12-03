@@ -45,6 +45,18 @@ function AppLink({ to = "/", children, ...props }) {
   return <Link to={routeFor(to)} {...props}>{children}</Link>;
 }
 
+function BrandLogo({ theme, className, width, height }) {
+  return (
+    <img
+      className={className}
+      src={theme === "claro" ? "/logo-gotrip-texto-claro.svg" : "/logo-gotrip-texto.svg"}
+      alt="GoTrip"
+      width={width}
+      height={height}
+    />
+  );
+}
+
 function Header({ theme, onToggleTheme, currentPath }) {
   const links = [
     ["/", "Início"],
@@ -58,12 +70,7 @@ function Header({ theme, onToggleTheme, currentPath }) {
   return (
     <header>
       <AppLink to="/" className="logo" aria-label="GoTrip, página inicial">
-        <img
-          src={theme === "claro" ? "/logo-gotrip-texto-claro.svg" : "/logo-gotrip-texto.svg"}
-          alt="GoTrip"
-          width="108"
-          height="40"
-        />
+        <BrandLogo theme={theme} width="108" height="40" />
       </AppLink>
       <nav aria-label="Menu principal">
         <ul className="pilulas">
@@ -145,7 +152,7 @@ function CityCard({ city }) {
   );
 }
 
-function HomePage() {
+function HomePage({ theme }) {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const featured = ["roma", "paris", "toquio"]
@@ -160,6 +167,7 @@ function HomePage() {
   return (
     <main id="conteudo">
       <section id="buscar" aria-labelledby="titulo-buscar">
+        <BrandLogo className="logo-portada" theme={theme} width="216" height="80" />
         <h1 id="titulo-buscar">Para onde você quer viajar?</h1>
         <p>Planeje, explore e <strong>viva novas histórias</strong>.</p>
         <form onSubmit={submit} role="search">
@@ -1597,9 +1605,9 @@ export default function App() {
       />
       {authError && <p className="aviso" role="alert">{authError}</p>}
       <Routes>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/index.html" element={<HomePage />} />
-        <Route path="/home.html" element={<HomePage />} />
+        <Route path="/" element={<HomePage theme={theme} />} />
+        <Route path="/index.html" element={<HomePage theme={theme} />} />
+        <Route path="/home.html" element={<HomePage theme={theme} />} />
         <Route path="/destinos" element={<DestinationsPage />} />
         <Route path="/destinos.html" element={<DestinationsPage />} />
         <Route path="/cidade" element={<CityPage />} />

@@ -1,11 +1,11 @@
-const CACHE_NAME = "gotrip-pwa-v2";
+const CACHE_NAME = "gotrip-pwa-v3";
 const STATIC_URLS = [
   "/manifest.webmanifest",
   "/favicon.svg",
-  "/pwa-icon.svg?v=2",
-  "/pwa-icon-192.png?v=2",
-  "/pwa-icon-512.png?v=2",
-  "/apple-touch-icon.png?v=2",
+  "/pwa-icon.svg?v=3",
+  "/pwa-icon-192.png?v=3",
+  "/pwa-icon-512.png?v=3",
+  "/apple-touch-icon.png?v=3",
   "/offline.html",
 ];
 

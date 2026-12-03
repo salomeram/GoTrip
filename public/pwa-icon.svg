@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#5424d6"/>
+  <rect width="512" height="512" fill="#ffffff"/>
   <text x="256" y="285" text-anchor="middle" font-family="Segoe UI, Helvetica Neue, Arial, sans-serif" font-size="90" font-weight="800" letter-spacing="-3">
-    <tspan fill="#ffffff">Go</tspan><tspan fill="#63b3ff">Trip</tspan>
+    <tspan fill="#1e3a8a">Go</tspan><tspan fill="#63b3ff">Trip</tspan>
   </text>
 </svg>

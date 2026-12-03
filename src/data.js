@@ -44,6 +44,16 @@ const agendaSuggestions = {
   alemanha: ["Portão de Brandemburgo — Berlim", "Castelo de Neuschwanstein", "Catedral de Colônia", "Ilha dos Museus — Berlim"],
   santiago: ["Cerro San Cristóbal", "Palácio de La Moneda", "Plaza de Armas", "Sky Costanera", "Museu da Memória"],
   chile: ["Cerro San Cristóbal — Santiago", "Valle de la Luna — Atacama", "Torres del Paine", "Sky Costanera — Santiago"],
+  cartagena: ["Cidade Amuralhada", "Castelo San Felipe de Barajas", "Getsemaní"],
+  medellin: ["Comuna 13", "Plaza Botero", "Metrocable"],
+  colombia: ["Cidade Amuralhada — Cartagena", "Castelo San Felipe — Cartagena", "Comuna 13 — Medellín", "Plaza Botero — Medellín"],
+  "buenos aires": ["Obelisco", "Caminito", "Casa Rosada"],
+  argentina: ["Obelisco — Buenos Aires", "Caminito — Buenos Aires", "Casa Rosada — Buenos Aires"],
+  santiago: ["Cerro San Cristóbal", "Palácio de La Moneda", "Sky Costanera"],
+  havana: ["Habana Vieja", "Malecón de La Habana", "Capitólio Nacional"],
+  cuba: ["Habana Vieja", "Malecón de La Habana", "Capitólio Nacional"],
+  "punta cana": ["Praia Bávaro", "Parque Ecológico Ojos Indígenas", "Hoyo Azul"],
+  "republica dominicana": ["Praia Bávaro — Punta Cana", "Parque Ecológico Ojos Indígenas", "Hoyo Azul"],
 };
 
 export function suggestPlaces(destination) {

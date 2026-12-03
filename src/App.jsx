@@ -185,12 +185,13 @@ function HomePage() {
 function DestinationsPage() {
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get("busca") || "");
+  const [countryFilter, setCountryFilter] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const term = normalize(search);
   const filteredCities = useMemo(() => cities.filter((city) => {
-    const text = normalize(`${city.titulo} ${city.regiao} ${city.places.map((place) => place.nome).join(" ")}`);
-    return !term || text.includes(term);
-  }), [term]);
+    const text = normalize(`${city.cidade} ${city.pais} ${city.titulo} ${city.regiao} ${city.places.map((place) => place.nome).join(" ")}`);
+    return (!countryFilter || city.pais === countryFilter) && (!term || text.includes(term));
+  }), [countryFilter, term]);
   const filteredPlaces = useMemo(() => points.filter((place) => {
     const matchesText = normalize(`${place.nome} ${place.cidade} ${place.pais}`).includes(term);
     return matchesText && (!cityFilter || place.cidade === cityFilter);
@@ -208,6 +209,13 @@ function DestinationsPage() {
             <button type="submit"><i className="fa-solid fa-magnifying-glass" aria-hidden="true" /> Buscar</button>
           </div>
         </form>
+        <div className="campo campo-filtro">
+          <label htmlFor="filtro-pais">País</label>
+          <select id="filtro-pais" value={countryFilter} onChange={(event) => setCountryFilter(event.target.value)}>
+            <option value="">Todos os países</option>
+            {[...new Set(cities.map((city) => city.pais))].sort((a, b) => a.localeCompare(b, "pt-BR")).map((country) => <option key={country} value={country}>{country}</option>)}
+          </select>
+        </div>
         <p role="status" aria-live="polite">
           {term && (filteredCities.length ? `${filteredCities.length} ${filteredCities.length === 1 ? "cidade encontrada." : "cidades encontradas."}` : `Nenhuma cidade encontrada para "${search}".`)}
         </p>

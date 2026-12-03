@@ -152,7 +152,7 @@ function CityCard({ city }) {
   );
 }
 
-function HomePage({ theme }) {
+function HomePage() {
   const [search, setSearch] = useState("");
   const navigate = useNavigate();
   const featured = ["roma", "paris", "toquio"]
@@ -167,7 +167,6 @@ function HomePage({ theme }) {
   return (
     <main id="conteudo">
       <section id="buscar" aria-labelledby="titulo-buscar">
-        <BrandLogo className="logo-portada" theme={theme} width="216" height="80" />
         <h1 id="titulo-buscar">Para onde você quer viajar?</h1>
         <p>Planeje, explore e <strong>viva novas histórias</strong>.</p>
         <form onSubmit={submit} role="search">
@@ -1605,9 +1604,9 @@ export default function App() {
       />
       {authError && <p className="aviso" role="alert">{authError}</p>}
       <Routes>
-        <Route path="/" element={<HomePage theme={theme} />} />
-        <Route path="/index.html" element={<HomePage theme={theme} />} />
-        <Route path="/home.html" element={<HomePage theme={theme} />} />
+        <Route path="/" element={<HomePage />} />
+        <Route path="/index.html" element={<HomePage />} />
+        <Route path="/home.html" element={<HomePage />} />
         <Route path="/destinos" element={<DestinationsPage />} />
         <Route path="/destinos.html" element={<DestinationsPage />} />
         <Route path="/cidade" element={<CityPage />} />

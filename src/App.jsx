@@ -26,6 +26,8 @@ const pageTitles = {
   "/comofunciona": "Como funciona",
 };
 
+const themeStorageKey = "gotrip-theme";
+
 function routeFor(href = "/") {
   if (href === "home.html" || href === "index.html" || href === "/index.html") return "/";
   const [rawPath, ...rest] = href.split(/(?=[?#])/);
@@ -663,7 +665,12 @@ function optionOrFallback(value, options, fallback) {
   return options.includes(value) ? value : fallback;
 }
 
-function defaultPreferences() {
+function savedTheme() {
+  const theme = window.localStorage.getItem(themeStorageKey);
+  return optionOrFallback(theme, ["escuro", "claro"], "escuro");
+}
+
+function defaultPreferences(theme = savedTheme()) {
   return {
     moeda: "BRL",
     idioma: "pt-BR",
@@ -676,7 +683,7 @@ function defaultPreferences() {
       canal: "nenhum",
     },
     aparencia: {
-      tema: "escuro",
+      tema: theme,
       tamanhoFonte: "normal",
       altoContraste: false,
       reduzirAnimacoes: false,
@@ -707,7 +714,7 @@ function loadProfilePreferences(value) {
       canal: optionOrFallback(notifications.canal, ["email", "navegador", "nenhum"], "nenhum"),
     },
     aparencia: {
-      tema: optionOrFallback(appearance.tema, ["escuro", "claro"], "escuro"),
+      tema: optionOrFallback(appearance.tema, ["escuro", "claro"], savedTheme()),
       tamanhoFonte: optionOrFallback(appearance.tamanhoFonte, ["small", "normal", "large"], "normal"),
       altoContraste: Boolean(appearance.altoContraste),
       reduzirAnimacoes: Boolean(appearance.reduzirAnimacoes),
@@ -986,7 +993,14 @@ function ProfilePage({ user, authLoading, preferences, onPreferencesChange }) {
         setProfile(profileResult.data || { full_name: user.user_metadata?.full_name || "" });
         setTrips(tripsResult.data || []);
         setVisited(placesResult.data || []);
-        onPreferencesChange(loadProfilePreferences(preferencesResult.data?.preferences));
+        const profilePreferences = loadProfilePreferences(preferencesResult.data?.preferences);
+        onPreferencesChange((current) => ({
+          ...profilePreferences,
+          aparencia: {
+            ...profilePreferences.aparencia,
+            tema: current.aparencia.tema,
+          },
+        }));
       }
       setDataLoading(false);
     }
@@ -1538,6 +1552,7 @@ export default function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
+    window.localStorage.setItem(themeStorageKey, theme);
     document.documentElement.setAttribute("data-tamanho-fonte", preferences.aparencia.tamanhoFonte);
     document.documentElement.setAttribute("data-alto-contraste", String(preferences.aparencia.altoContraste));
     document.documentElement.setAttribute("data-reduzir-animacoes", String(preferences.aparencia.reduzirAnimacoes));

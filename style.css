@@ -917,6 +917,39 @@ details > p {
   font-size: 0.8rem;
 }
 
+.busca-mapa { margin-top: var(--espaco-2); }
+.busca-mapa-ajuda {
+  color: var(--cor-texto-suave);
+  font-size: 0.8rem;
+}
+.resultados-mapa {
+  display: grid;
+  gap: var(--espaco-2);
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.resultados-mapa button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-width: 0;
+  padding: var(--espaco-2) var(--espaco-3);
+  background: var(--cor-superficie);
+  color: var(--cor-texto);
+  border: 1px solid var(--cor-borda);
+  text-align: left;
+}
+.resultados-mapa button:hover { border-color: var(--cor-primaria); }
+.resultados-mapa span {
+  color: var(--cor-texto-suave);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
 .agenda-form-linha {
   /* GRID: hora e lugar lado a lado; empilham no celular. */
   display: grid;

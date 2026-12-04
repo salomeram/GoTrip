@@ -327,11 +327,67 @@ function AttractionPage() {
   );
 }
 
+const nominatimCache = new Map();
+let nominatimQueue = Promise.resolve();
+let lastNominatimRequestAt = 0;
+
+function searchOpenStreetMap(query) {
+  const cacheKey = query.trim().toLocaleLowerCase("pt-BR");
+  if (nominatimCache.has(cacheKey)) return Promise.resolve(nominatimCache.get(cacheKey));
+
+  const request = nominatimQueue.then(async () => {
+    if (nominatimCache.has(cacheKey)) return nominatimCache.get(cacheKey);
+
+    const wait = Math.max(0, 1100 - (Date.now() - lastNominatimRequestAt));
+    if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait));
+    lastNominatimRequestAt = Date.now();
+
+    const url = new URL("https://nominatim.openstreetmap.org/search");
+    url.searchParams.set("q", query);
+    url.searchParams.set("format", "jsonv2");
+    url.searchParams.set("limit", "5");
+    url.searchParams.set("accept-language", "pt-BR");
+    const response = await fetch(url, { referrerPolicy: "strict-origin-when-cross-origin" });
+    if (!response.ok) throw new Error(`O serviço respondeu com status ${response.status}.`);
+
+    const payload = await response.json();
+    if (!Array.isArray(payload)) throw new Error("O serviço retornou uma resposta inválida.");
+    const results = payload.flatMap((item, index) => {
+      if (!item || typeof item.display_name !== "string") return [];
+      const latitude = Number(item.lat);
+      const longitude = Number(item.lon);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+      return [{
+        id: String(item.place_id || index),
+        name: typeof item.name === "string" && item.name ? item.name : item.display_name,
+        address: item.display_name,
+        latitude,
+        longitude,
+      }];
+    });
+
+    nominatimCache.set(cacheKey, results);
+    if (nominatimCache.size > 100) {
+      nominatimCache.delete(nominatimCache.keys().next().value);
+    }
+    return results;
+  });
+
+  nominatimQueue = request.then(() => undefined, () => undefined);
+  return request;
+}
+
 function MapPage() {
   const [params] = useSearchParams();
   const city = cities.find((item) => item.chave === params.get("cidade"));
   const selectedPlaceId = params.get("lugar");
   const mapElement = useRef(null);
+  const mapInstance = useRef(null);
+  const searchMarker = useRef(null);
+  const [locationQuery, setLocationQuery] = useState("");
+  const [locationResults, setLocationResults] = useState([]);
+  const [locationError, setLocationError] = useState("");
+  const [locationLoading, setLocationLoading] = useState(false);
   const [mapError, setMapError] = useState("");
   const places = city
     ? city.places.filter((place) => typeof place.lat === "number" && typeof place.lng === "number")
@@ -353,6 +409,7 @@ function MapPage() {
       scrollWheelZoom: false,
       minZoom: city ? 1 : 2,
     });
+    mapInstance.current = map;
     leaflet.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -393,8 +450,90 @@ function MapPage() {
     return () => {
       window.clearTimeout(timer);
       map.remove();
+      mapInstance.current = null;
+      searchMarker.current = null;
     };
   }, [city, selectedPlaceId]);
+
+  async function submitLocationSearch(event) {
+    event.preventDefault();
+    const query = locationQuery.trim();
+    if (!query) return;
+
+    setLocationLoading(true);
+    setLocationError("");
+    setLocationResults([]);
+    try {
+      const results = await searchOpenStreetMap(query);
+      setLocationResults(results);
+      if (results.length === 0) setLocationError("Nenhum local encontrado. Tente outro nome ou endereço.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Erro inesperado.";
+      setLocationError(`Não foi possível buscar locais no OpenStreetMap: ${message}`);
+    } finally {
+      setLocationLoading(false);
+    }
+  }
+
+  function showLocationOnMap(result) {
+    const map = mapInstance.current;
+    if (!map || !window.L) return;
+    if (searchMarker.current) map.removeLayer(searchMarker.current);
+
+    const position = [result.latitude, result.longitude];
+    const marker = window.L.circleMarker(position, {
+      radius: 10,
+      color: "#ffffff",
+      weight: 3,
+      fillColor: "#2563eb",
+      fillOpacity: 1,
+    }).addTo(map);
+    const popup = document.createElement("strong");
+    popup.textContent = result.name;
+    marker.bindPopup(popup).openPopup();
+    map.setView(position, Math.max(map.getZoom(), 15));
+    searchMarker.current = marker;
+  }
+
+  function locationSearchForm() {
+    return (
+      <>
+        <form className="campo-busca busca-mapa" role="search" onSubmit={submitLocationSearch}>
+          <input
+            type="search"
+            aria-label="Buscar qualquer local"
+            placeholder="Buscar cidade, bairro, parque ou endereço"
+            value={locationQuery}
+            onChange={(event) => setLocationQuery(event.target.value)}
+            disabled={locationLoading}
+          />
+          <button type="submit" disabled={locationLoading || !locationQuery.trim()}>
+            <i className={`fa-solid ${locationLoading ? "fa-spinner fa-spin" : "fa-magnifying-glass"}`} aria-hidden="true" />
+            {locationLoading ? "Buscando..." : "Buscar"}
+          </button>
+        </form>
+        <p className="busca-mapa-ajuda">
+          Busca manual sem autocomplete; a API pública limita o aplicativo a 1 consulta por segundo.{" "}
+          <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Política de uso</a>
+          {" · "}Dados ©{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>.
+        </p>
+        {locationError && <p role="status" aria-live="polite">{locationError}</p>}
+        {locationResults.length > 0 && (
+          <ul className="resultados-mapa" aria-label="Resultados da busca">
+            {locationResults.map((result) => (
+              <li key={result.id}>
+                <button type="button" onClick={() => showLocationOnMap(result)}>
+                  <strong>{result.name}</strong>
+                  <span>{result.address}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </>
+    );
+  }
 
   return (
     <main id="conteudo">
@@ -403,6 +542,7 @@ function MapPage() {
           <BackLink />
           <h1>Mapa</h1>
           <p>Explore o mapa-múndi ou escolha uma cidade para ver seus pontos turísticos.</p>
+          {locationSearchForm()}
           <div id="mapa-geral" ref={mapElement} aria-label="Mapa-múndi interativo dos destinos GoTrip" />
           {mapError && <p role="status" aria-live="polite">{mapError}</p>}
           <div className="lista-cartoes">
@@ -422,6 +562,7 @@ function MapPage() {
           <BackLink to="/mapa">Escolher outra cidade</BackLink>
           <h1>{city.titulo}</h1>
           <p>Explore os pontos turísticos e selecione um marcador para ver mais informações.</p>
+          {locationSearchForm()}
           <div id="mapa-cidade" ref={mapElement} aria-label="Mapa interativo da cidade" />
           {mapError && <p role="status" aria-live="polite">{mapError}</p>}
           <ul className="legenda">

@@ -55,6 +55,14 @@ function validLocationBounds(bounds) {
     && west >= -180 && east <= 180 && west < east;
 }
 
+function submitFormOnEnter(event) {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+  event.preventDefault();
+  const form = event.currentTarget.form;
+  const submitButton = form?.querySelector('button[type="submit"]');
+  if (form && !submitButton?.disabled) form.requestSubmit();
+}
+
 function AppLink({ to = "/", children, ...props }) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(to) || to.startsWith("#")) {
     return <a href={to} {...props}>{children}</a>;
@@ -258,6 +266,7 @@ function DestinationsPage() {
               placeholder="Cidade, bairro, parque ou endereço"
               autoComplete="off"
               value={search}
+              onKeyDown={submitFormOnEnter}
               onChange={(event) => {
                 setSearch(event.target.value);
                 setExternalPlaces([]);
@@ -628,6 +637,7 @@ function MapPage() {
             aria-label="Buscar qualquer local"
             placeholder="Buscar cidade, bairro, parque ou endereço"
             value={locationQuery}
+            onKeyDown={submitFormOnEnter}
             onChange={(event) => setLocationQuery(event.target.value)}
             disabled={locationLoading}
           />

@@ -705,6 +705,14 @@ main article p { color: var(--cor-texto-suave); font-size: 0.85rem; }
   font-size: 1.25rem;
 }
 
+.card-recurso-foto {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: var(--raio-md);
+}
+
 .icone-primaria {
   color: var(--cor-primaria);
   text-decoration: none;   /* visual limpo: o destaque vem de cor, borda e fundo */
@@ -1411,6 +1419,23 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
   footer p       { justify-self: center; }
   footer address { justify-self: end; }
   footer .pilulas { justify-content: flex-start; }
+}
+
+@media (max-width: 767px) {
+  header nav { padding-bottom: var(--espaco-2); }
+
+  footer {
+    gap: var(--espaco-1);
+    padding: var(--espaco-2) var(--espaco-3);
+  }
+  footer .pilulas { gap: var(--espaco-1); }
+  footer .pilulas a,
+  footer .chip {
+    min-height: 36px;
+    padding-inline: var(--espaco-3);
+    font-size: 0.8rem;
+  }
+  footer p { font-size: 0.8rem; }
 }
 
 

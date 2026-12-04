@@ -269,9 +269,13 @@ function CityPage() {
         <div className="lista-cartoes">
           {city.places.map((place, index) => (
             <article className="card-recurso" key={place.id}>
-              <span className={`icone ${["icone-primaria", "icone-verde", "icone-laranja"][index % 3]}`}>
-                <i className={place.iconeFa || "fa-solid fa-landmark"} aria-hidden="true" />
-              </span>
+              {place.foto ? (
+                <img className="card-recurso-foto" src={place.foto} alt="" width="48" height="48" loading="lazy" />
+              ) : (
+                <span className={`icone ${["icone-primaria", "icone-verde", "icone-laranja"][index % 3]}`}>
+                  <i className={place.iconeFa || "fa-solid fa-landmark"} aria-hidden="true" />
+                </span>
+              )}
               <div><h3><AppLink to={place.pagina}>{place.nome}</AppLink></h3><p>{place.descricao || ""}</p></div>
             </article>
           ))}

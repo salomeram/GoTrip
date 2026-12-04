@@ -949,6 +949,10 @@ details > p {
   font-size: 0.8rem;
   font-weight: 400;
 }
+.resultados-destinos {
+  display: grid;
+  gap: var(--espaco-3);
+}
 
 .agenda-form-linha {
   /* GRID: hora e lugar lado a lado; empilham no celular. */

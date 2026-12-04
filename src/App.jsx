@@ -38,6 +38,23 @@ function routeFor(href = "/") {
   return path + rest.join("");
 }
 
+function mapLocationHref(location) {
+  const params = new URLSearchParams({
+    lat: String(location.latitude),
+    lon: String(location.longitude),
+    local: location.name,
+  });
+  if (validLocationBounds(location.boundingBox)) params.set("bounds", location.boundingBox.join(","));
+  return `/mapa?${params.toString()}`;
+}
+
+function validLocationBounds(bounds) {
+  if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite)) return false;
+  const [south, north, west, east] = bounds;
+  return south >= -90 && north <= 90 && south < north
+    && west >= -180 && east <= 180 && west < east;
+}
+
 function AppLink({ to = "/", children, ...props }) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(to) || to.startsWith("#")) {
     return <a href={to} {...props}>{children}</a>;
@@ -192,6 +209,9 @@ function HomePage() {
 function DestinationsPage() {
   const [params] = useSearchParams();
   const [search, setSearch] = useState(params.get("busca") || "");
+  const [externalPlaces, setExternalPlaces] = useState([]);
+  const [externalSearchError, setExternalSearchError] = useState("");
+  const [externalSearchLoading, setExternalSearchLoading] = useState(false);
   const [countryFilter, setCountryFilter] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const term = normalize(search);
@@ -204,18 +224,59 @@ function DestinationsPage() {
     return matchesText && (!cityFilter || place.cidade === cityFilter);
   }), [term, cityFilter]);
 
+  async function submitDestinationSearch(event) {
+    event.preventDefault();
+    const query = search.trim();
+    setExternalPlaces([]);
+    setExternalSearchError("");
+    if (!query) return;
+
+    setExternalSearchLoading(true);
+    try {
+      const results = await searchOpenStreetMap(query);
+      setExternalPlaces(results);
+      if (results.length === 0) setExternalSearchError("Nenhum local encontrado fora do catálogo. Tente outro nome.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Erro inesperado.";
+      setExternalSearchError(`Não foi possível buscar locais no OpenStreetMap: ${message}`);
+    } finally {
+      setExternalSearchLoading(false);
+    }
+  }
+
   return (
     <main id="conteudo">
       <section aria-labelledby="titulo-destinos">
         <BackLink />
         <h1 id="titulo-destinos">Destinos</h1>
-        <form onSubmit={(event) => event.preventDefault()} role="search">
+        <form onSubmit={submitDestinationSearch} role="search">
           <label htmlFor="busca-destinos">Buscar destino</label>
           <div className="campo-busca">
-            <input id="busca-destinos" type="search" placeholder="Cidade, país ou atração" autoComplete="off" value={search} onChange={(event) => setSearch(event.target.value)} />
-            <button type="submit"><i className="fa-solid fa-magnifying-glass" aria-hidden="true" /> Buscar</button>
+            <input
+              id="busca-destinos"
+              type="search"
+              placeholder="Cidade, bairro, parque ou endereço"
+              autoComplete="off"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setExternalPlaces([]);
+                setExternalSearchError("");
+              }}
+            />
+            <button type="submit" disabled={!search.trim() || externalSearchLoading}>
+              <i className={`fa-solid ${externalSearchLoading ? "fa-spinner fa-spin" : "fa-magnifying-glass"}`} aria-hidden="true" />
+              {externalSearchLoading ? "Buscando..." : "Buscar"}
+            </button>
           </div>
         </form>
+        <p className="busca-mapa-ajuda">
+          Busca global manual, sem autocomplete. Limite do Nominatim: 1 consulta por segundo por aplicativo.{" "}
+          <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Política de uso</a>
+          {" · "}Dados ©{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>.
+        </p>
+        {externalSearchLoading && <p role="status">Buscando locais no OpenStreetMap...</p>}
         <div className="campo campo-filtro">
           <label htmlFor="filtro-pais">País</label>
           <select id="filtro-pais" value={countryFilter} onChange={(event) => setCountryFilter(event.target.value)}>
@@ -224,9 +285,28 @@ function DestinationsPage() {
           </select>
         </div>
         <p role="status" aria-live="polite">
-          {term && (filteredCities.length ? `${filteredCities.length} ${filteredCities.length === 1 ? "cidade encontrada." : "cidades encontradas."}` : `Nenhuma cidade encontrada para "${search}".`)}
+          {term && (filteredCities.length
+            ? `${filteredCities.length} ${filteredCities.length === 1 ? "cidade no catálogo." : "cidades no catálogo."}`
+            : `Nenhuma cidade do catálogo encontrada para "${search}". Busque também nos resultados globais.`)}
         </p>
         <div className="lista-cartoes">{filteredCities.map((city) => <CityCard key={city.chave} city={city} />)}</div>
+        {externalSearchError && <p role="status" aria-live="polite">{externalSearchError}</p>}
+        {externalPlaces.length > 0 && (
+          <div className="resultados-destinos">
+            <h2>Outros locais encontrados</h2>
+            <div className="lista-cartoes">
+              {externalPlaces.map((location) => (
+                <article className="card-recurso" key={location.id}>
+                  <span className="icone icone-primaria"><i className="fa-solid fa-location-dot" aria-hidden="true" /></span>
+                  <div>
+                    <h3><AppLink to={mapLocationHref(location)}>{location.name}</AppLink></h3>
+                    <p>{location.address}</p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
       <section aria-labelledby="titulo-pontos">
         <h2 id="titulo-pontos">Pontos turísticos</h2>
@@ -238,7 +318,9 @@ function DestinationsPage() {
           </select>
         </div>
         <p role="status" aria-live="polite">
-          {filteredPlaces.length ? `${filteredPlaces.length} ${filteredPlaces.length === 1 ? "ponto turístico encontrado." : "pontos turísticos encontrados."}` : "Nenhum ponto turístico encontrado. Tente outra busca ou escolha outra cidade."}
+          {filteredPlaces.length
+            ? `${filteredPlaces.length} ${filteredPlaces.length === 1 ? "ponto turístico no catálogo." : "pontos turísticos no catálogo."}`
+            : "Nenhum ponto turístico do catálogo encontrado. Você também pode buscar locais globais acima."}
         </p>
         <div className="lista-cartoes">{filteredPlaces.map((place) => <PlaceCard key={place.id} place={place} />)}</div>
       </section>
@@ -357,12 +439,16 @@ function searchOpenStreetMap(query) {
       const latitude = Number(item.lat);
       const longitude = Number(item.lon);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+      const bounds = Array.isArray(item.boundingbox) && item.boundingbox.length === 4
+        ? item.boundingbox.map(Number)
+        : null;
       return [{
         id: String(item.place_id || index),
         name: typeof item.name === "string" && item.name ? item.name : item.display_name,
         address: item.display_name,
         latitude,
         longitude,
+        boundingBox: validLocationBounds(bounds) ? bounds : null,
       }];
     });
 
@@ -381,6 +467,16 @@ function MapPage() {
   const [params] = useSearchParams();
   const city = cities.find((item) => item.chave === params.get("cidade"));
   const selectedPlaceId = params.get("lugar");
+  const searchLatitude = params.get("lat") === null ? NaN : Number(params.get("lat"));
+  const searchLongitude = params.get("lon") === null ? NaN : Number(params.get("lon"));
+  const searchName = params.get("local") || "Local pesquisado";
+  const searchBoundsParam = params.get("bounds");
+  const parsedSearchBounds = searchBoundsParam ? searchBoundsParam.split(",").map(Number) : null;
+  const searchBounds = validLocationBounds(parsedSearchBounds) ? parsedSearchBounds : null;
+  const searchedLocation = Number.isFinite(searchLatitude) && searchLatitude >= -90 && searchLatitude <= 90
+    && Number.isFinite(searchLongitude) && searchLongitude >= -180 && searchLongitude <= 180
+    ? { latitude: searchLatitude, longitude: searchLongitude, name: searchName }
+    : null;
   const mapElement = useRef(null);
   const mapInstance = useRef(null);
   const searchMarker = useRef(null);
@@ -440,7 +536,28 @@ function MapPage() {
       coordinates.push(position);
     });
 
-    if (!city) map.setView([20, 0], 2);
+    if (!city && searchedLocation) {
+      const position = [searchedLocation.latitude, searchedLocation.longitude];
+      const marker = leaflet.circleMarker(position, {
+        radius: 10,
+        color: "#ffffff",
+        weight: 3,
+        fillColor: "#2563eb",
+        fillOpacity: 1,
+      }).addTo(map);
+      const popup = document.createElement("strong");
+      popup.textContent = searchedLocation.name;
+      marker.bindPopup(popup).openPopup();
+      searchMarker.current = marker;
+      if (searchBounds) {
+        map.fitBounds([[searchBounds[0], searchBounds[2]], [searchBounds[1], searchBounds[3]]], {
+          padding: [35, 35],
+          maxZoom: 15,
+        });
+      } else {
+        map.setView(position, 14);
+      }
+    } else if (!city) map.setView([20, 0], 2);
     else if (coordinates.length > 1) map.fitBounds(coordinates, { padding: [35, 35], maxZoom: 15 });
     else if (coordinates.length === 1) map.setView(coordinates[0], 15);
     else if (city.centro) map.setView(city.centro, 13);
@@ -453,7 +570,7 @@ function MapPage() {
       mapInstance.current = null;
       searchMarker.current = null;
     };
-  }, [city, selectedPlaceId]);
+  }, [city, selectedPlaceId, searchLatitude, searchLongitude, searchName, searchBoundsParam]);
 
   async function submitLocationSearch(event) {
     event.preventDefault();
@@ -491,7 +608,14 @@ function MapPage() {
     const popup = document.createElement("strong");
     popup.textContent = result.name;
     marker.bindPopup(popup).openPopup();
-    map.setView(position, Math.max(map.getZoom(), 15));
+    if (validLocationBounds(result.boundingBox)) {
+      map.fitBounds([[result.boundingBox[0], result.boundingBox[2]], [result.boundingBox[1], result.boundingBox[3]]], {
+        padding: [35, 35],
+        maxZoom: 15,
+      });
+    } else {
+      map.setView(position, Math.max(map.getZoom(), 15));
+    }
     searchMarker.current = marker;
   }
 

@@ -277,6 +277,9 @@ main {
   grid-template-columns: minmax(0, 1fr);
   gap: var(--espaco-6);
   align-content: start;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
   padding: var(--espaco-5) var(--espaco-4);
 }
 
@@ -608,6 +611,12 @@ main article p { color: var(--cor-texto-suave); font-size: 0.85rem; }
   flex-direction: column;
   align-items: flex-start;
   gap: var(--espaco-1);
+  min-width: 0;
+}
+
+.lista-cartoes {
+  display: grid;
+  gap: var(--espaco-3);
   min-width: 0;
 }
 
@@ -1315,8 +1324,8 @@ footer {
     "contato";
   justify-items: center;
   text-align: center;
-  gap: var(--espaco-3);
-  padding: var(--espaco-5) var(--espaco-4);
+  gap: var(--espaco-2);
+  padding: var(--espaco-3) var(--espaco-4);
   border-top: 1px solid var(--cor-borda);
   font-size: 0.9rem;
 }
@@ -1368,6 +1377,8 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 
   main { padding: var(--espaco-6) var(--espaco-5); }
 
+  .lista-cartoes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
   /* GRID: destinos em 2 colunas; título, mensagem da busca e dica ocupam a largura toda. */
   #destinos { grid-template-columns: repeat(2, 1fr); }
 
@@ -1412,6 +1423,8 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
   main {
     padding: 36px clamp(18px, 2vw, 32px);
   }
+
+  .lista-cartoes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
   #destinos {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1606,8 +1619,8 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 /* Ajustes de espaçamento para a página de perfil GoTrip */
 body:has(#titulo-perfil) main#conteudo {
   width: 100%;
-  max-width: none;
-  margin-inline: 0;
+  max-width: 960px;
+  margin-inline: auto;
   padding: clamp(24px, 3vw, 40px) clamp(18px, 4vw, 64px);
   box-sizing: border-box;
 }
@@ -1676,7 +1689,8 @@ body:has(#titulo-perfil) #sair {
 }
 @media (max-width: 480px) {
   body:has(#titulo-perfil) main#conteudo {
-    width: calc(100% - 24px);
+    width: 100%;
+    padding-inline: 18px;
   }
   body:has(#titulo-perfil) .estatisticas {
     gap: 6px;

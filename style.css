@@ -237,6 +237,12 @@ nav ul { list-style: none; padding: 0; }
   overflow-x: auto;
 }
 
+header .pilulas {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+header .pilulas::-webkit-scrollbar { display: none; }
+
 .pilulas a,
 .chip {
   /* FLEXBOX: centraliza o texto dentro do botão-link. */
@@ -906,6 +912,10 @@ details > p {
 }
 
 .agenda-form { display: grid; gap: var(--espaco-2); }
+.agenda-form .campo small {
+  color: var(--cor-texto-suave);
+  font-size: 0.8rem;
+}
 
 .agenda-form-linha {
   /* GRID: hora e lugar lado a lado; empilham no celular. */
@@ -1422,20 +1432,29 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 }
 
 @media (max-width: 767px) {
-  header nav { padding-bottom: var(--espaco-2); }
-
   footer {
-    gap: var(--espaco-1);
-    padding: var(--espaco-2) var(--espaco-3);
+    gap: 2px;
+    padding: 6px 12px;
   }
-  footer .pilulas { gap: var(--espaco-1); }
-  footer .pilulas a,
+  footer .pilulas { gap: var(--espaco-4); }
+  footer .pilulas a {
+    min-height: 28px;
+    padding-inline: 2px;
+    border: 0;
+    border-radius: 0;
+    font-size: 0.75rem;
+  }
   footer .chip {
-    min-height: 36px;
-    padding-inline: var(--espaco-3);
-    font-size: 0.8rem;
+    min-height: 28px;
+    padding-inline: 4px;
+    border: 0;
+    border-radius: 0;
+    font-size: 0.75rem;
   }
-  footer p { font-size: 0.8rem; }
+  footer p {
+    font-size: 0.75rem;
+    line-height: 1.25;
+  }
 }
 
 
@@ -1534,7 +1553,8 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 
 /* Ajuste para celular */
 @media (max-width: 480px) {
-  #mapa-cidade {
+  #mapa-cidade,
+  #mapa-geral {
     height: 350px;
     min-height: 300px;
   }
@@ -1594,9 +1614,9 @@ footer p { color: var(--cor-texto); font-size: 0.9rem; font-weight: 600; }
 }
 
 /* Sugestões de pontos turísticos na agenda */
-.sugestoes-turisticas { display: grid; gap: var(--espaco-2); padding: var(--espaco-3); border: 1px solid var(--cor-borda); border-radius: var(--raio-md); background: var(--cor-fundo); }
-.sugestoes-titulo { color: var(--cor-texto-suave); font-weight: 700; font-size: .9rem; }
-.sugestoes-lista { display: flex; flex-wrap: wrap; gap: var(--espaco-2); }
+.sugestoes-turisticas { display: grid; gap: var(--espaco-2); padding: 0; border: 1px solid var(--cor-borda); border-radius: var(--raio-md); background: var(--cor-fundo); }
+.sugestoes-turisticas summary { padding-inline: var(--espaco-3); }
+.sugestoes-lista { display: grid; gap: var(--espaco-2); padding: 0 var(--espaco-3) var(--espaco-3); }
 .sugestao-turistica { min-height: 40px; padding: 6px 12px; border-radius: var(--raio-pilula); background: var(--cor-superficie); color: var(--cor-texto); border: 1px solid var(--cor-borda); font-size: .88rem; font-weight: 600; }
 .sugestao-turistica:hover { border-color: var(--cor-primaria); background: rgba(56, 189, 248, .12); color: var(--cor-primaria); }
 @media (max-width: 600px) {

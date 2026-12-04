@@ -337,9 +337,10 @@ function MapPage() {
     ? city.places.filter((place) => typeof place.lat === "number" && typeof place.lng === "number")
       .filter((place) => !selectedPlaceId || place.id === selectedPlaceId)
     : [];
+  const worldCities = cities.filter((item) => Array.isArray(item.centro) && item.centro.length === 2);
 
   useEffect(() => {
-    if (!city || !mapElement.current) return undefined;
+    if (!mapElement.current) return undefined;
     if (!window.L) {
       setMapError("Não foi possível carregar o mapa. Verifique sua conexão com a internet e atualize a página.");
       return undefined;
@@ -347,7 +348,11 @@ function MapPage() {
 
     setMapError("");
     const leaflet = window.L;
-    const map = leaflet.map(mapElement.current, { zoomControl: true, scrollWheelZoom: false });
+    const map = leaflet.map(mapElement.current, {
+      zoomControl: true,
+      scrollWheelZoom: false,
+      minZoom: city ? 1 : 2,
+    });
     leaflet.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
@@ -355,28 +360,31 @@ function MapPage() {
     map.on("tileerror", () => setMapError("Algumas partes do mapa não carregaram. Verifique sua conexão com a internet."));
 
     const coordinates = [];
-    places.forEach((place) => {
-      const marker = leaflet.circleMarker([place.lat, place.lng], {
+    const markers = city ? places : worldCities;
+    markers.forEach((item) => {
+      const position = city ? [item.lat, item.lng] : item.centro;
+      const marker = leaflet.circleMarker(position, {
         radius: 9,
         color: "#ffffff",
         weight: 2,
-        fillColor: place.estado === "vermelho" ? "#b91c1c" : place.estado === "verde" ? "#15803d" : "#2563eb",
+        fillColor: item.estado === "vermelho" ? "#b91c1c" : item.estado === "verde" ? "#15803d" : "#2563eb",
         fillOpacity: 1,
       }).addTo(map);
       const popup = document.createElement("div");
       const name = document.createElement("strong");
-      name.textContent = place.nome;
+      name.textContent = city ? item.nome : item.titulo;
       const type = document.createElement("div");
-      type.textContent = place.tipo || "";
+      type.textContent = city ? item.tipo || "" : `${item.places.length} pontos turísticos`;
       const link = document.createElement("a");
-      link.href = routeFor(place.pagina);
-      link.textContent = "Ver detalhes";
+      link.href = city ? routeFor(item.pagina) : `/mapa?cidade=${encodeURIComponent(item.chave)}`;
+      link.textContent = city ? "Ver detalhes" : "Ver pontos turísticos";
       popup.append(name, type, link);
       marker.bindPopup(popup);
-      coordinates.push([place.lat, place.lng]);
+      coordinates.push(position);
     });
 
-    if (coordinates.length > 1) map.fitBounds(coordinates, { padding: [35, 35], maxZoom: 15 });
+    if (!city) map.setView([20, 0], 2);
+    else if (coordinates.length > 1) map.fitBounds(coordinates, { padding: [35, 35], maxZoom: 15 });
     else if (coordinates.length === 1) map.setView(coordinates[0], 15);
     else if (city.centro) map.setView(city.centro, 13);
     else map.setView([0, 0], 2);
@@ -394,7 +402,9 @@ function MapPage() {
         <section id="vista-escolha">
           <BackLink />
           <h1>Mapa</h1>
-          <p>Escolha uma cidade para visualizar os pontos turísticos.</p>
+          <p>Explore o mapa-múndi ou escolha uma cidade para ver seus pontos turísticos.</p>
+          <div id="mapa-geral" ref={mapElement} aria-label="Mapa-múndi interativo dos destinos GoTrip" />
+          {mapError && <p role="status" aria-live="polite">{mapError}</p>}
           <div className="lista-cartoes">
             {cities.map((item) => (
               <article className="card-recurso" key={item.chave}>
@@ -631,8 +641,8 @@ function AgendaPage({ user, authLoading }) {
           <h2>{selectedLabel}</h2>
           <form className="formulario agenda-form" onSubmit={addActivity}>
             <div className="campo">
-              <label htmlFor="ev-titulo">Atividade</label>
-              <input id="ev-titulo" type="text" placeholder="Ex.: Visitar o Coliseu" value={activity} onChange={(event) => setActivity(event.target.value)} required disabled={!user || agendaLoading} />
+              <label htmlFor="ev-titulo">Atividade ou lugar para visitar</label>
+              <input id="ev-titulo" type="text" placeholder="Ex.: Ponte Vecchio, café local ou passeio" value={activity} onChange={(event) => setActivity(event.target.value)} required disabled={!user || agendaLoading} />
             </div>
             <div className="agenda-form-linha">
               <div className="campo">
@@ -640,13 +650,14 @@ function AgendaPage({ user, authLoading }) {
                 <input id="ev-hora" type="time" value={time} onChange={(event) => setTime(event.target.value)} disabled={!user || agendaLoading} />
               </div>
               <div className="campo">
-                <label htmlFor="ev-lugar">Cidade ou país</label>
-                <input id="ev-lugar" type="text" placeholder="Ex.: Roma, Itália" value={destination} onChange={(event) => setDestination(event.target.value)} disabled={!user || agendaLoading} />
+                <label htmlFor="ev-lugar">Cidade ou endereço (opcional)</label>
+                <input id="ev-lugar" type="text" placeholder="Ex.: Florença, Itália ou centro histórico" value={destination} onChange={(event) => setDestination(event.target.value)} aria-describedby="ev-lugar-ajuda" disabled={!user || agendaLoading} />
+                <small id="ev-lugar-ajuda">Pode ser qualquer lugar, mesmo fora do GoTrip.</small>
               </div>
             </div>
             {suggestions.length > 0 && (
-              <div className="sugestoes-turisticas">
-                <p className="sugestoes-titulo">Pontos turísticos sugeridos</p>
+              <details className="sugestoes-turisticas">
+                <summary>Sugestões do GoTrip (opcionais)</summary>
                 <div className="sugestoes-lista">
                   {suggestions.map((suggestion) => (
                     <button className="sugestao-turistica" type="button" key={suggestion} disabled={!user || agendaLoading} onClick={() => {
@@ -656,7 +667,7 @@ function AgendaPage({ user, authLoading }) {
                     }}>{suggestion}</button>
                   ))}
                 </div>
-              </div>
+              </details>
             )}
             <button type="submit" disabled={!user || agendaLoading}>Adicionar ao calendário</button>
           </form>

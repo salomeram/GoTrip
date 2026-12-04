@@ -45,6 +45,10 @@ function mapLocationHref(location) {
     local: location.name,
   });
   if (validLocationBounds(location.boundingBox)) params.set("bounds", location.boundingBox.join(","));
+  if (["relation", "way", "node"].includes(location.osmType) && /^\d+$/.test(String(location.osmId || ""))) {
+    params.set("osm_type", location.osmType);
+    params.set("osm_id", String(location.osmId));
+  }
   return `/mapa?${params.toString()}`;
 }
 
@@ -53,6 +57,27 @@ function validLocationBounds(bounds) {
   const [south, north, west, east] = bounds;
   return south >= -90 && north <= 90 && south < north
     && west >= -180 && east <= 180 && west < east;
+}
+
+function touristCategoryName(category) {
+  const labels = {
+    attraction: "Atração",
+    museum: "Museu",
+    viewpoint: "Mirante",
+    zoo: "Zoológico",
+    theme_park: "Parque temático",
+    aquarium: "Aquário",
+    gallery: "Galeria",
+    artwork: "Obra de arte",
+    monument: "Monumento",
+    memorial: "Memorial",
+    castle: "Castelo",
+    ruins: "Ruínas",
+    archaeological_site: "Sítio arqueológico",
+    fort: "Forte",
+    park: "Parque",
+  };
+  return labels[category] || String(category || "Ponto turístico").replaceAll("_", " ");
 }
 
 function submitFormOnEnter(event) {
@@ -421,6 +446,9 @@ function AttractionPage() {
 const nominatimCache = new Map();
 let nominatimQueue = Promise.resolve();
 let lastNominatimRequestAt = 0;
+const touristPlacesCache = new Map();
+let touristPlacesQueue = Promise.resolve();
+let lastTouristPlacesRequestAt = 0;
 
 function searchOpenStreetMap(query) {
   const cacheKey = query.trim().toLocaleLowerCase("pt-BR");
@@ -458,6 +486,8 @@ function searchOpenStreetMap(query) {
         latitude,
         longitude,
         boundingBox: validLocationBounds(bounds) ? bounds : null,
+        osmType: item.osm_type,
+        osmId: item.osm_id,
       }];
     });
 
@@ -472,6 +502,72 @@ function searchOpenStreetMap(query) {
   return request;
 }
 
+function searchTouristPlaces(location) {
+  const cacheKey = `${location.osmType || ""}:${location.osmId || ""}:${location.boundingBox?.join(",") || ""}`;
+  if (touristPlacesCache.has(cacheKey)) return Promise.resolve(touristPlacesCache.get(cacheKey));
+
+  const request = touristPlacesQueue.then(async () => {
+    if (touristPlacesCache.has(cacheKey)) return touristPlacesCache.get(cacheKey);
+
+    let bounds = location.boundingBox;
+    if (!validLocationBounds(bounds)) {
+      const latitudeOffset = 0.05;
+      const longitudeOffset = 0.05;
+      bounds = [
+        Math.max(-90, location.latitude - latitudeOffset),
+        Math.min(90, location.latitude + latitudeOffset),
+        Math.max(-180, location.longitude - longitudeOffset),
+        Math.min(180, location.longitude + longitudeOffset),
+      ];
+    }
+    const [south, north, west, east] = bounds;
+    const searchArea = `(${south},${west},${north},${east})`;
+    const wait = Math.max(0, 2100 - (Date.now() - lastTouristPlacesRequestAt));
+    if (wait > 0) await new Promise((resolve) => window.setTimeout(resolve, wait));
+    const query = `[out:json][timeout:25];(nwr["tourism"~"^(attraction|museum|viewpoint|zoo|theme_park|aquarium|gallery|artwork)$"]${searchArea};nwr["historic"]${searchArea};nwr["leisure"="park"]${searchArea};);out center 80;`;
+    let response;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      lastTouristPlacesRequestAt = Date.now();
+      response = await fetch("https://overpass-api.de/api/interpreter", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+        body: new URLSearchParams({ data: query }),
+      });
+      if (response.ok || (response.status < 500 && response.status !== 429) || attempt > 0) break;
+      await new Promise((resolve) => window.setTimeout(resolve, 2000));
+    }
+    if (!response.ok) throw new Error(`O serviço de atrações respondeu com status ${response.status}.`);
+    if (!response.headers.get("content-type")?.includes("application/json")) {
+      throw new Error("O serviço de atrações está temporariamente indisponível.");
+    }
+
+    const payload = await response.json();
+    if (!Array.isArray(payload.elements)) throw new Error("O serviço retornou uma resposta inválida.");
+    const places = payload.elements.flatMap((item) => {
+      const latitude = Number(item.lat ?? item.center?.lat);
+      const longitude = Number(item.lon ?? item.center?.lon);
+      const name = item.tags?.name;
+      if (typeof name !== "string" || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+      return [{
+        id: `${item.type}-${item.id}`,
+        name,
+        category: touristCategoryName(item.tags.tourism || item.tags.historic || item.tags.leisure || "park"),
+        latitude,
+        longitude,
+        osmType: item.type,
+        osmId: item.id,
+      }];
+    });
+
+    touristPlacesCache.set(cacheKey, places);
+    if (touristPlacesCache.size > 30) touristPlacesCache.delete(touristPlacesCache.keys().next().value);
+    return places;
+  });
+
+  touristPlacesQueue = request.then(() => undefined, () => undefined);
+  return request;
+}
+
 function MapPage() {
   const [params] = useSearchParams();
   const city = cities.find((item) => item.chave === params.get("cidade"));
@@ -479,21 +575,35 @@ function MapPage() {
   const searchLatitude = params.get("lat") === null ? NaN : Number(params.get("lat"));
   const searchLongitude = params.get("lon") === null ? NaN : Number(params.get("lon"));
   const searchName = params.get("local") || "Local pesquisado";
+  const searchOsmType = params.get("osm_type") || "";
+  const searchOsmId = params.get("osm_id") || "";
   const searchBoundsParam = params.get("bounds");
   const parsedSearchBounds = searchBoundsParam ? searchBoundsParam.split(",").map(Number) : null;
   const searchBounds = validLocationBounds(parsedSearchBounds) ? parsedSearchBounds : null;
   const searchedLocation = Number.isFinite(searchLatitude) && searchLatitude >= -90 && searchLatitude <= 90
     && Number.isFinite(searchLongitude) && searchLongitude >= -180 && searchLongitude <= 180
-    ? { latitude: searchLatitude, longitude: searchLongitude, name: searchName }
+    ? {
+      latitude: searchLatitude,
+      longitude: searchLongitude,
+      name: searchName,
+      osmType: searchOsmType,
+      osmId: searchOsmId,
+      boundingBox: searchBounds,
+    }
     : null;
   const mapElement = useRef(null);
   const mapInstance = useRef(null);
-  const searchMarker = useRef(null);
+  const touristLayer = useRef(null);
+  const touristRequestId = useRef(0);
   const [locationQuery, setLocationQuery] = useState("");
   const [locationResults, setLocationResults] = useState([]);
   const [locationError, setLocationError] = useState("");
   const [locationLoading, setLocationLoading] = useState(false);
   const [mapError, setMapError] = useState("");
+  const [touristPlaces, setTouristPlaces] = useState([]);
+  const [touristPlacesError, setTouristPlacesError] = useState("");
+  const [touristPlacesLoading, setTouristPlacesLoading] = useState(false);
+  const navigate = useNavigate();
   const places = city
     ? city.places.filter((place) => typeof place.lat === "number" && typeof place.lng === "number")
       .filter((place) => !selectedPlaceId || place.id === selectedPlaceId)
@@ -557,7 +667,6 @@ function MapPage() {
       const popup = document.createElement("strong");
       popup.textContent = searchedLocation.name;
       marker.bindPopup(popup).openPopup();
-      searchMarker.current = marker;
       if (searchBounds) {
         map.fitBounds([[searchBounds[0], searchBounds[2]], [searchBounds[1], searchBounds[3]]], {
           padding: [35, 35],
@@ -577,9 +686,72 @@ function MapPage() {
       window.clearTimeout(timer);
       map.remove();
       mapInstance.current = null;
-      searchMarker.current = null;
+      touristLayer.current = null;
     };
   }, [city, selectedPlaceId, searchLatitude, searchLongitude, searchName, searchBoundsParam]);
+
+  useEffect(() => {
+    const map = mapInstance.current;
+    if (!map || !window.L) return undefined;
+    if (touristLayer.current) map.removeLayer(touristLayer.current);
+
+    const layer = window.L.layerGroup();
+    touristPlaces.forEach((place) => {
+      const marker = window.L.circleMarker([place.latitude, place.longitude], {
+        radius: 7,
+        color: "#ffffff",
+        weight: 2,
+        fillColor: "#d97706",
+        fillOpacity: 1,
+      });
+      const popup = document.createElement("div");
+      const name = document.createElement("strong");
+      name.textContent = place.name;
+      const category = document.createElement("div");
+      category.textContent = place.category;
+      const link = document.createElement("a");
+      link.href = `https://www.openstreetmap.org/${place.osmType}/${place.osmId}`;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Abrir no OpenStreetMap";
+      popup.append(name, category, link);
+      marker.bindPopup(popup);
+      layer.addLayer(marker);
+    });
+    layer.addTo(map);
+    touristLayer.current = layer;
+    return () => {
+      map.removeLayer(layer);
+      if (touristLayer.current === layer) touristLayer.current = null;
+    };
+  }, [touristPlaces]);
+
+  useEffect(() => {
+    const requestId = touristRequestId.current + 1;
+    touristRequestId.current = requestId;
+    if (!searchedLocation || (!searchOsmType && !searchBounds)) {
+      setTouristPlaces([]);
+      setTouristPlacesError("");
+      setTouristPlacesLoading(false);
+      return undefined;
+    }
+
+    setTouristPlaces([]);
+    setTouristPlacesError("");
+    setTouristPlacesLoading(true);
+    searchTouristPlaces(searchedLocation).then((places) => {
+      if (touristRequestId.current !== requestId) return;
+      setTouristPlaces(places);
+      if (places.length === 0) setTouristPlacesError("Não encontramos pontos turísticos mapeados para este local no OpenStreetMap.");
+    }).catch((error) => {
+      if (touristRequestId.current !== requestId) return;
+      const message = error instanceof Error ? error.message : "Erro inesperado.";
+      setTouristPlacesError(`Não foi possível carregar os pontos turísticos: ${message}`);
+    }).finally(() => {
+      if (touristRequestId.current === requestId) setTouristPlacesLoading(false);
+    });
+    return undefined;
+  }, [searchLatitude, searchLongitude, searchOsmType, searchOsmId, searchBoundsParam]);
 
   async function submitLocationSearch(event) {
     event.preventDefault();
@@ -602,30 +774,7 @@ function MapPage() {
   }
 
   function showLocationOnMap(result) {
-    const map = mapInstance.current;
-    if (!map || !window.L) return;
-    if (searchMarker.current) map.removeLayer(searchMarker.current);
-
-    const position = [result.latitude, result.longitude];
-    const marker = window.L.circleMarker(position, {
-      radius: 10,
-      color: "#ffffff",
-      weight: 3,
-      fillColor: "#2563eb",
-      fillOpacity: 1,
-    }).addTo(map);
-    const popup = document.createElement("strong");
-    popup.textContent = result.name;
-    marker.bindPopup(popup).openPopup();
-    if (validLocationBounds(result.boundingBox)) {
-      map.fitBounds([[result.boundingBox[0], result.boundingBox[2]], [result.boundingBox[1], result.boundingBox[3]]], {
-        padding: [35, 35],
-        maxZoom: 15,
-      });
-    } else {
-      map.setView(position, Math.max(map.getZoom(), 15));
-    }
-    searchMarker.current = marker;
+    navigate(mapLocationHref(result));
   }
 
   function locationSearchForm() {
@@ -647,7 +796,7 @@ function MapPage() {
           </button>
         </form>
         <p className="busca-mapa-ajuda">
-          Busca manual sem autocomplete; a API pública limita o aplicativo a 1 consulta por segundo.{" "}
+          Busca manual sem autocomplete; o Nominatim limita o aplicativo a 1 consulta por segundo. Os pontos turísticos vêm do Overpass API.{" "}
           <a href="https://operations.osmfoundation.org/policies/nominatim/" target="_blank" rel="noopener noreferrer">Política de uso</a>
           {" · "}Dados ©{" "}
           <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>.
@@ -679,6 +828,27 @@ function MapPage() {
           {locationSearchForm()}
           <div id="mapa-geral" ref={mapElement} aria-label="Mapa-múndi interativo dos destinos GoTrip" />
           {mapError && <p role="status" aria-live="polite">{mapError}</p>}
+          {searchedLocation && (
+            <section aria-labelledby="titulo-turismo-local">
+              <h2 id="titulo-turismo-local">Pontos turísticos em {searchedLocation.name}</h2>
+              {touristPlacesLoading && <p role="status">Buscando atrações turísticas no OpenStreetMap...</p>}
+              {touristPlacesError && <p role="status" aria-live="polite">{touristPlacesError}</p>}
+              {touristPlaces.length > 0 && (
+                <ul className="lista-lugares">
+                  {touristPlaces.map((place) => (
+                    <li key={place.id}>
+                      <div>
+                        <a href={`https://www.openstreetmap.org/${place.osmType}/${place.osmId}`} target="_blank" rel="noopener noreferrer">{place.name}</a>
+                        <small>{place.category}</small>
+                      </div>
+                      <span className="selo selo-verde">No mapa</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {touristPlaces.length > 0 && <p className="busca-mapa-ajuda">Mostrando até 80 locais. A lista e os marcadores usam dados colaborativos do OpenStreetMap; a cobertura varia por região.</p>}
+            </section>
+          )}
           <div className="lista-cartoes">
             {cities.map((item) => (
               <article className="card-recurso" key={item.chave}>
